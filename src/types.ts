@@ -40,8 +40,6 @@ export interface Stage {
 
 export type Pose = 'idle' | 'cast' | 'strike' | 'ward' | 'hit' | 'defeat'
 
-export type MagePalette = { coat: number; trim: number; accent: number; glow: number }
-
 export interface Mage {
   /** Origin at the feet, facing local +z. */
   root: Group
