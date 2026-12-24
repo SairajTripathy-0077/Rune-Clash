@@ -1,89 +1,77 @@
 import { Object3D, PerspectiveCamera, Scene } from 'three/webgpu'
 import { expect, test, vi } from 'vitest'
-import { newDuel, resolve, type Cast, type DuelEvent, type DuelState } from '../src/rules/duel.ts'
-import type { Tier } from '../src/rules/rune.ts'
+import { newFight, step, type Input } from '../src/rules/fight.ts'
 import { SPELLS } from '../src/rules/spells.ts'
-import { clock, tick, wait } from '../src/scene/clock.ts'
-import { createDirector, type Charges } from '../src/scene/director.ts'
-import type { Charge, Hud, Mage, Pose, Sound, Stage, Vfx } from '../src/types.ts'
+import { clock, tick } from '../src/scene/clock.ts'
+import { createDirector } from '../src/scene/director.ts'
+import type { Bolt, Hud, Mage, Sound, Stage, Vfx, Ward } from '../src/types.ts'
 
-vi.mock('../src/scene/vfx.ts', async () => {
-  const { SPELLS } = await import('../src/rules/spells.ts')
-  return { FLIGHT: Object.fromEntries(SPELLS.map((s, i) => [s.id, 0.45 + i * 0.05])) }
-})
 vi.stubGlobal('innerWidth', 1280)
 vi.stubGlobal('innerHeight', 720)
+const quiet = <T,>(known: object = {}) => new Proxy(known, { get: (on, key) => Reflect.get(on, key) ?? (() => {}) }) as T
 
-/** Plays one turn against stand-ins and records what the player would see. */
-async function show(state: DuelState, casts: [Cast, Cast]) {
-  const seen: DuelEvent[] = []
-  const open = new Set<string>()
-  const poses: Pose[] = ['idle', 'idle']
-  const quiet = (known: object) => new Proxy(known, { get: (on, key) => Reflect.get(on, key) ?? (() => {}) })
-
-  const mages = [0, 1].map((side) => ({ root: new Object3D(), hand: new Object3D(), chest: new Object3D(), update() {}, pose: (p: Pose) => { poses[side] = p } })) as unknown as [Mage, Mage]
-  const charges = casts.map((cast, side) => {
-    if (!cast) return null
-    open.add(`charge ${side}`)
-    return { grow() {}, reveal() {}, cancel: () => { open.delete(`charge ${side}`) } }
-  }) as Charges
-  const use = (from: Charge | Object3D) => {
-    if (from instanceof Object3D) return
-    const name = `charge ${charges.indexOf(from)}`
-    if (!open.delete(name)) throw new Error(`${name} was used twice`)
-  }
-  let wards = 0
-  const vfx = quiet({
-    strike: (from: Charge | Object3D) => { use(from); return wait(0.6) },
-    hex: (from: Charge) => { use(from); return wait(0.9) },
-    ward: (from: Charge) => {
-      use(from)
-      const name = `ward ${wards++}`
-      open.add(name)
-      return { face: new Object3D(), struck() {}, slipped() {}, drop: () => { open.delete(name) } }
+function theatre() {
+  const flying = new Map<Bolt, Object3D>(), standing = new Set<Ward>(), poses = ['idle', 'idle'], up = [false, false]
+  let turns = 0
+  const mages = [0, 1].map((side) => ({ root: new Object3D(), hand: new Object3D(), chest: new Object3D(), update() {}, pose: (p: string) => { poses[side] = p } })) as unknown as [Mage, Mage]
+  const vfx = quiet<Vfx>({
+    charge: () => quiet(),
+    guard: (mage: Mage) => quiet({ raise: () => { up[mages.indexOf(mage)] = true }, lower: () => { up[mages.indexOf(mage)] = false } }),
+    launch(_from: Object3D, _spell: unknown, to: Object3D) {
+      const bolt: Bolt = {
+        object: new Object3D(),
+        burst() { if (!flying.delete(bolt)) throw new Error('burst twice') },
+        turn(next) { if (flying.get(bolt) === next) throw new Error('turned towards the same mage'); flying.set(bolt, next); turns++ },
+      }
+      flying.set(bolt, to)
+      return bolt
     },
-  }) as Vfx
-  const play = createDirector({
-    stage: quiet({ scene: new Scene(), camera: new PerspectiveCamera() }) as Stage,
-    hud: quiet({ play: (event: DuelEvent) => seen.push(event) }) as Hud,
-    sound: quiet({}) as Sound,
-    vfx, mages,
+    ward() {
+      const ward: Ward = { struck() { if (!standing.has(ward)) throw new Error('struck a fallen ward') }, end() { if (!standing.delete(ward)) throw new Error('ended twice') } }
+      standing.add(ward)
+      return ward
+    },
   })
-
-  const { events } = resolve(state, casts)
-  let finished = false
-  let failure: unknown = null
-  play(events, charges).then(() => { finished = true }, (error) => { failure = error })
-  let seconds = 0
-  for (; !finished && !failure && seconds < 20; seconds += 0.05) {
-    tick(0.05)
-    for (let i = 0; i < 12; i++) await Promise.resolve()
-  }
-  if (failure) throw failure
-  return { seconds, finished, seen, open: [...open], poses, events }
+  const director = createDirector({ stage: quiet<Stage>({ scene: new Scene(), camera: new PerspectiveCamera() }), hud: quiet<Hud>(), sound: quiet<Sound>(), vfx, mages })
+  return { director, flying, standing, poses, up, mages, turns: () => turns }
 }
 
-const CASTS: Cast[] = [null, ...SPELLS.flatMap((spell) => (['fizzle', 'perfect'] as Tier[]).map((tier) => ({ spell, tier })))]
-
-test('every pairing plays to the end and shows each event once', { timeout: 60_000 }, async () => {
-  for (const a of CASTS) {
-    for (const b of CASTS) {
-      const name = `${a?.tier} ${a?.spell.name} against ${b?.tier} ${b?.spell.name}`
-      const turn = await show(newDuel(), [a, b])
-      expect(turn.finished, name).toBe(true)
-      expect(turn.seconds, name).toBeLessThan(9)
-      expect(turn.open, name).toEqual([])
-      expect(clock.scale, name).toBe(1)
-      const expected = turn.events.filter((e) => 'side' in e)
-      expect(new Set(turn.seen), name).toEqual(new Set(expected))
-      expect(turn.seen.length, name).toBe(expected.length)
-    }
+/** Repeatable, busy play: many guards, so that strikes are thrown back often. */
+function player(seed: number) {
+  let s = seed, guarding = 0
+  const next = () => (s = (s * 48271) % 2147483647) / 2147483647
+  return (): Input => {
+    if (guarding > 0) guarding--
+    else if (next() < 0.02) guarding = 8 + Math.floor(next() * 14)
+    return { guard: guarding > 0, drawing: next() < 0.5, cast: next() < 0.05 ? { page: Math.floor(next() * 6), tier: 'steady' } : null }
   }
-})
+}
 
-test('a beaten mage stays down', async () => {
-  const state = newDuel()
-  state.mages[1].health = 5
-  const turn = await show(state, [{ spell: SPELLS.find((s) => s.id === 'fireball')!, tier: 'perfect' }, null])
-  expect(turn.poses[1]).toBe('defeat')
+test('whatever happens in a fight, the stage shows exactly what is in the air and standing', () => {
+  let turns = 0
+  for (let seed = 1; seed <= 30; seed++) {
+    const { director, flying, standing, up, mages, poses, turns: count } = theatre()
+    const book = (n: number) => Array.from({ length: 6 }, (_, i) => SPELLS[(n * 7 + i * 3) % SPELLS.length].id)
+    const fight = newFight([book(seed), book(seed + 4)])
+    const [a, b] = [player(seed), player(seed + 900)]
+    while (fight.outcome === null) {
+      tick(1 / 60)
+      director.show(fight, step(fight, [a(), b()]))
+      director.update(fight, 0.5)
+      const where = `seed ${seed}, tick ${fight.tick}`
+      if (flying.size !== fight.shots.length) throw new Error(`${flying.size} bolts shown, ${fight.shots.length} in the air: ${where}`)
+      for (const side of [0, 1] as const) {
+        if ([...flying.values()].filter((to) => to === mages[side].chest).length !== fight.shots.filter((s) => s.side !== side).length) throw new Error(`a bolt flies the wrong way: ${where}`)
+        if (up[side] !== (fight.fighters[side].raised !== null)) throw new Error(`guard shown wrongly: ${where}`)
+      }
+      if (standing.size !== fight.fighters.filter((f) => f.ward).length) throw new Error(`wards shown wrongly: ${where}`)
+    }
+    void director.finish(fight)
+    fight.fighters.forEach((f, side) => { if (f.health === 0) expect(poses[side]).toBe('defeat') })
+    clock.scale = 1
+    director.clear()
+    expect([flying.size, standing.size]).toEqual([0, 0])
+    turns += count()
+  }
+  expect(turns).toBeGreaterThan(20)
 })

@@ -7,10 +7,11 @@ import { createMage } from '../src/scene/mage.ts'
 import { createParticles } from '../src/scene/particles.ts'
 import { createSky } from '../src/scene/sky.ts'
 import { part, toonMaterial } from '../src/scene/toon.ts'
+import { createGuards } from '../src/scene/guard.ts'
 import { createWards } from '../src/scene/wards.ts'
 import { SPELLS } from '../src/rules/spells.ts'
 import type { Tier } from '../src/rules/rune.ts'
-import type { Charge, Stage, Ward } from '../src/types.ts'
+import type { Guard, Stage, Ward } from '../src/types.ts'
 
 // Camera, look-at and field of view, as in stage.ts.
 const VIEWS = {
@@ -49,12 +50,14 @@ const stage = {
 } as unknown as Stage
 const particles = createParticles()
 h.scene.add(particles.object)
-const wards = createWards(stage, particles)
+const wards = createWards(stage, particles), shields = createGuards(stage, particles)
+const guards = mages.map((mage) => shields.guard(mage))
 const update = () => {
   lit = h.spellLight.intensity = 0
   mages.forEach((mage) => mage.update())
   arena?.update()
   wards.update()
+  shields.update()
   particles.update(h.camera)
 }
 const view = (name: keyof typeof VIEWS) => {
@@ -65,7 +68,7 @@ const view = (name: keyof typeof VIEWS) => {
   h.camera.updateProjectionMatrix()
   h.camera.updateMatrixWorld()
 }
-view('clash')
+view('cast')
 let up: Ward[] = []
 const step = (seconds: number) => {
   clock.scale = 1
@@ -75,12 +78,20 @@ const step = (seconds: number) => {
 const raise = (left: string, tier: Tier = 'steady', right = left, tier2 = tier) => {
   up = [[left, tier], [right, tier2]].map(([id, t], i) => {
     mages[i].pose('ward')
-    return wards.ward(null as unknown as Charge, SPELLS.find((s) => s.id === id)!, mages[i], t as Tier)
+    return wards.ward(mages[i], SPELLS.find((s) => s.id === id)!, t as Tier)
   })
 }
 const all = (action: (ward: Ward) => void) => up.forEach(action)
+const both = (action: (guard: Guard) => void) => guards.forEach(action)
+// A stand-in for a strike on its way to the player, to judge what the pane hides.
+const bolt = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 2), new THREE.MeshBasicMaterial({ color: 0xff7a26 }))
+bolt.visible = false
+h.scene.add(bolt)
 Object.assign(window, {
-  view, step, raise, all,
+  view, step, raise, all, both,
+  bolt(x: number) { bolt.visible = true; bolt.position.set(x, 1.3, 0) },
+  /** Triangles per ward mesh. */
+  sizes: () => h.scene.children.filter((o) => o.children.length === 4).map((o) => o.children.map((m) => (m instanceof THREE.Mesh ? (m.geometry.index ?? m.geometry.attributes.position).count / 3 : 0))),
   /** Resolves once what is on screen is up to date. */
   drawn: async () => { for (const end = frames + 3; frames < end;) await new Promise((r) => setTimeout(r, 30)) },
   draws: () => ({ draws: h.renderer.info.render.drawCalls, triangles: h.renderer.info.render.triangles }),

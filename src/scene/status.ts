@@ -1,35 +1,32 @@
-// What happens to a mage: one-shot cues (heal, burn, jinx, drain, crumble) and what lingers (burning, jinxed).
+// What happens to a mage: one-shot cues (heal, burn, jinx, drain, crumble, focus) and what lingers (burning, jinxed, focused).
 import * as THREE from 'three/webgpu'
 import { atan, attribute, float, fract, mix, select, uniform, uv, varying, vec2, vec3 } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clock, damp } from './clock.ts'
 import { DROP, edge, FLAME, SHARD, SMOKE, SPARK, STAR, type Particles, type Style } from './particles.ts'
 import type { Mage, Stage, Vfx } from '../types.ts'
-import type { Element } from '../rules/spells.ts'
 
 const TAU = Math.PI * 2
 const rgb = (r: number, g: number, b: number) => new THREE.Color(r, g, b)
 const fire = rgb(0.98, 0.25, 0.008), water = rgb(0.04, 0.42, 1), pale = rgb(0.45, 0.75, 1.1)
-const violet = rgb(0.32, 0.1, 0.95), rock = new THREE.Color(0x7d6a58), dust = new THREE.Color(0x9a8674), ash = rgb(0.05, 0.035, 0.09)
+const violet = rgb(0.32, 0.1, 0.95), rock = new THREE.Color(0x7d6a58), dust = new THREE.Color(0x9a8674), ash = rgb(0.05, 0.035, 0.09), gold = rgb(1, 0.55, 0.08)
 
 const DROPS: Style = { shape: DROP, color: water, solid: 0.6, size: 0.15, life: 0.6, drag: 1, rise: 1.6 }
 const MOTES: Style = { shape: STAR, color: pale, solid: 0.3, size: 0.2, life: 0.6, drag: 2, rise: 0.8, grow: -1 }
 const FLARE: Style = { shape: FLAME, color: fire, solid: 1, size: 0.46, life: 0.42, drag: 2, rise: 4, grow: -0.4 }
-const LICK: Style = { shape: FLAME, color: fire, solid: 1, size: 0.27, life: 0.4, drag: 1, rise: 2.2, grow: -0.4 }
-const EMBER: Style = { shape: SPARK, color: fire, solid: 0.4, size: 0.075, life: 0.9, drag: 1.5, rise: 0.9, grow: -0.8 }
+const LICK: Style = { shape: FLAME, color: fire, solid: 1, size: 0.4, life: 0.45, drag: 1, rise: 2.4, grow: -0.4 }
+const EMBER: Style = { shape: SPARK, color: fire, solid: 0.4, size: 0.12, life: 0.9, drag: 1.5, rise: 1.1, grow: -0.8 }
 const HEX: Style = { shape: SPARK, color: violet, solid: 0.6, size: 0.08, life: 0.45, drag: 4, rise: -3, grow: -0.8 }
 const CHUNK: Style = { shape: SHARD, color: rock, solid: 1, size: 0.27, life: 0.95, rise: -13, spin: 6 }
 const GRIT: Style = { shape: SHARD, color: rock, solid: 1, size: 0.075, life: 0.7, rise: -11, spin: 9 }
 const DUST: Style = { shape: SMOKE, color: dust, solid: 0.85, size: 0.44, life: 0.85, drag: 3.5, rise: 0.5, grow: 0.9, spin: 1 }
 const SNUFF: Style = { shape: SMOKE, color: ash, solid: 0.9, size: 0.4, life: 0.6, drag: 3, rise: 0.7, grow: 0.7, spin: 1.5 }
 
-/** A stolen element keeps its own shape, so it reads without the colour. */
-const element = (shape: number, color: THREE.Color): Style => ({ shape, color, solid: 0.75, size: shape === SPARK ? 0.1 : 0.17, life: 0.46, spin: 4 })
-const DRAIN: Record<Element, Style> = {
-  fire: element(FLAME, fire), water: element(DROP, water), earth: element(SHARD, new THREE.Color(0xc8a24a)), air: element(SPARK, new THREE.Color(0x8ff0c8)),
-}
+/** Stolen mana, in the blue of the mana bar. */
+const MANA: Style = { shape: STAR, color: water, solid: 0.75, size: 0.2, life: 0.46, spin: 4 }
+const GLINT: Style = { shape: STAR, color: gold, solid: 0.5, size: 0.16, life: 0.8, drag: 1.5, rise: 0.8, grow: -0.6 }
 
-const HEAL = 0.9, BURN = 0.8, JINX = 1
+const HEAL = 0.9, BURN = 0.8, JINX = 1, FOCUS = 0.7
 const OFF = 99
 
 /**
@@ -38,7 +35,7 @@ const OFF = 99
  */
 function createSigil() {
   const at = uniform(new THREE.Vector3()), size = uniform(1e-4), turn = uniform(0), crack = uniform(0), flash = uniform(0)
-  const ringAt = uniform(new THREE.Vector3()), ringSize = uniform(1e-4), ringFade = uniform(0)
+  const ringAt = uniform(new THREE.Vector3()), ringSize = uniform(1e-4), ringFade = uniform(0), ringTint = uniform(new THREE.Vector3())
   const right = uniform(new THREE.Vector3(1, 0, 0)), up = uniform(new THREE.Vector3(0, 1, 0))
 
   const tag = (geometry: THREE.BufferGeometry, part: number) =>
@@ -82,13 +79,13 @@ function createSigil() {
   const wake = h.add(wave).min(1).pow(3).mul(0.4).mul(edge(float(0.9).sub(h.add(wave))))
 
   const ringPart = varying(attribute<'float'>('part', 'float')).greaterThan(0.5)
-  material.colorNode = select(ringPart, mix(vec3(0.12, 0.45, 1), vec3(1.1, 1.5, 2), lip), sigil)
+  material.colorNode = select(ringPart, mix(ringTint, ringTint.add(0.9), lip), sigil)
   material.opacityNode = select(ringPart, lip.mul(0.9).add(wake).mul(ringFade), sigilAlpha)
 
   const mesh = new THREE.Mesh(geometry, material)
   mesh.frustumCulled = false
   mesh.renderOrder = 11
-  return { mesh, at, size, turn, crack, flash, ringAt, ringSize, ringFade, right, up }
+  return { mesh, at, size, turn, crack, flash, ringAt, ringSize, ringFade, ringTint, right, up }
 }
 
 export function createStatus(stage: Stage, particles: Particles): { cue: Vfx['cue']; afflict: Vfx['afflict']; update(): void } {
@@ -97,9 +94,9 @@ export function createStatus(stage: Stage, particles: Particles): { cue: Vfx['cu
   const slots = [0, 1].map(() => ({
     mage: null as Mage | null,
     ...createSigil(),
-    heal: OFF, burn: OFF, jinx: OFF, quake: OFF,
-    burning: false, jinxed: false, shown: 0, nextLick: 0,
-    debt: { drop: 0, mote: 0, flare: 0, ember: 0 },
+    heal: OFF, burn: OFF, jinx: OFF, quake: OFF, focus: OFF,
+    burning: false, jinxed: false, focused: false, shown: 0, nextLick: 0,
+    debt: { drop: 0, mote: 0, flare: 0, ember: 0, glint: 0 },
   }))
   type Slot = (typeof slots)[number]
   stage.scene.add(...slots.map((s) => s.mesh))
@@ -107,12 +104,12 @@ export function createStatus(stage: Stage, particles: Particles): { cue: Vfx['cu
   let warming = 4
 
   const chest = new THREE.Vector3(), root = new THREE.Vector3(), v = new THREE.Vector3()
-  const BLUE = new THREE.Color(0x3aa8ff), ORANGE = new THREE.Color(0xff7a26), VIOLET = new THREE.Color(0x9a5cff)
+  const BLUE = new THREE.Color(0x3aa8ff), ORANGE = new THREE.Color(0xff7a26), VIOLET = new THREE.Color(0x9a5cff), GOLD = new THREE.Color(0xffc24a)
   const rand = (spread: number) => (Math.random() - 0.5) * 2 * spread
 
   const slotFor = (mage: Mage) => {
     const slot = slots.find((s) => s.mage === mage) ?? slots.find((s) => !s.mage?.root.parent) ?? slots[0]
-    if (slot.mage !== mage) Object.assign(slot, { mage, heal: OFF, burn: OFF, jinx: OFF, quake: OFF, burning: false, jinxed: false, shown: 0 })
+    if (slot.mage !== mage) Object.assign(slot, { mage, heal: OFF, burn: OFF, jinx: OFF, quake: OFF, focus: OFF, burning: false, jinxed: false, focused: false, shown: 0 })
     return slot
   }
   const locate = (mage: Mage) => {
@@ -131,14 +128,14 @@ export function createStatus(stage: Stage, particles: Particles): { cue: Vfx['cu
     emit(style, chest.x + x * radius, root.y + low + Math.random() * (high - low), chest.z + z * radius, x * out, vy, z * out, scale)
   }
 
-  function drain(mage: Mage, style: Style) {
+  function drain(mage: Mage) {
     // Out through the front of the chest, to a point where it gathers and dies.
     mage.root.getWorldDirection(v)
     const tx = chest.x + v.x * 0.95, ty = chest.y + 0.75, tz = chest.z + v.z * 0.95
     for (let i = 0; i < 22; i++) {
       const x = chest.x + v.x * 0.25 + rand(0.16), y = chest.y + rand(0.2), z = chest.z + v.z * 0.25 + rand(0.16)
-      const bow = rand(1.3), lift = rand(1.1), t = style.life
-      emit(style, x, y, z, (tx - x) / t - v.z * bow, (ty - y) / t + lift, (tz - z) / t + v.x * bow, 1, i * 0.016)
+      const bow = rand(1.3), lift = rand(1.1), t = MANA.life
+      emit(MANA, x, y, z, (tx - x) / t - v.z * bow, (ty - y) / t + lift, (tz - z) / t + v.x * bow, 1, i * 0.016)
     }
     for (let i = 0; i < 7; i++) emit(SNUFF, tx + rand(0.15), ty + rand(0.15), tz + rand(0.15), rand(0.6), rand(0.4), rand(0.6), 1, 0.5 + i * 0.025)
   }
@@ -172,9 +169,21 @@ export function createStatus(stage: Stage, particles: Particles): { cue: Vfx['cu
       slot.ringAt.value.set(chest.x, root.y + 0.05 + climb * (chest.y - root.y + 0.75), chest.z)
       slot.ringSize.value = 0.62 - 0.2 * climb
       slot.ringFade.value = Math.min(1, t * 8, (1 - t) * 3)
+      slot.ringTint.value.set(0.12, 0.45, 1)
       light = 7 * Math.sin(Math.PI * t)
       slot.heal += dt
+    } else if (slot.focus < FOCUS) {
+      // Gathers inwards and upwards, the opposite of a hit.
+      const t = slot.focus / FOCUS
+      slot.ringAt.value.set(chest.x, root.y + 0.1 + t * t * (chest.y - root.y + 0.9), chest.z)
+      slot.ringSize.value = 1 - 0.7 * t
+      slot.ringFade.value = Math.min(1, t * 6, (1 - t) * 4)
+      slot.ringTint.value.set(1, 0.5, 0.06)
+      color = GOLD
+      light = 9 * Math.sin(Math.PI * t)
+      slot.focus += dt
     } else slot.ringFade.value = 0
+    for (let i = slot.focused ? due(slot, 'glint', slot.focus < FOCUS ? 40 : 9) : 0; i > 0; i--) around(GLINT, 0.42 + rand(0.12), 0.1, 1.5, 0.9, 1, -0.1)
 
     if (slot.burn < BURN) {
       const t = slot.burn / BURN
@@ -189,10 +198,10 @@ export function createStatus(stage: Stage, particles: Particles): { cue: Vfx['cu
     }
 
     if (slot.burning && slot.burn >= BURN) {
-      for (let i = due(slot, 'ember', 9); i > 0; i--) around(EMBER, 0.28 + rand(0.08), 0.3, 1.3, 0.5)
+      for (let i = due(slot, 'ember', 16); i > 0; i--) around(EMBER, 0.28 + rand(0.08), 0.3, 1.3, 0.5)
       slot.nextLick -= dt
       if (slot.nextLick <= 0) {
-        slot.nextLick = 0.3 + Math.random() * 0.35
+        slot.nextLick = 0.16 + Math.random() * 0.2
         const a = Math.random() * TAU, x = chest.x + Math.cos(a) * 0.29, z = chest.z + Math.sin(a) * 0.29, y = root.y + 0.35 + Math.random() * 0.8
         for (let i = 0; i < 3; i++) emit(LICK, x + rand(0.06), y + rand(0.05), z + rand(0.06), rand(0.15), 0.5, rand(0.15), 1, i * 0.07)
       }
@@ -235,7 +244,7 @@ export function createStatus(stage: Stage, particles: Particles): { cue: Vfx['cu
     if (light > 0.1) stage.lightUp(chest, color, light)
     const sigil = slot.jinx < JINX || slot.shown > 0.02
     if (!sigil) slot.size.value = 1e-4
-    slot.mesh.visible = sigil || slot.heal < HEAL
+    slot.mesh.visible = sigil || slot.ringFade.value > 0
     if (slot.mesh.visible) {
       slot.right.value.setFromMatrixColumn(stage.camera.matrixWorld, 0)
       slot.up.value.setFromMatrixColumn(stage.camera.matrixWorld, 1)
@@ -243,22 +252,24 @@ export function createStatus(stage: Stage, particles: Particles): { cue: Vfx['cu
   }
 
   return {
-    cue(kind, mage, stolen) {
+    cue(kind, mage) {
       const slot = slotFor(mage)
       locate(mage)
       if (kind === 'heal') slot.heal = 0
       else if (kind === 'burn') slot.burn = 0
       else if (kind === 'jinx') slot.jinx = 0
-      else if (kind === 'drain') drain(mage, DRAIN[stolen ?? 'fire'])
+      else if (kind === 'focus') slot.focus = 0
+      else if (kind === 'drain') drain(mage)
       else {
         crumble()
         slot.quake = 0
       }
     },
-    afflict(mage, { burning, jinxed }) {
+    afflict(mage, { burning, jinxed, focused }) {
       const slot = slotFor(mage)
       slot.burning = burning
       slot.jinxed = jinxed
+      slot.focused = focused
     },
     update() {
       if (warming > 0) {

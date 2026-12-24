@@ -1,101 +1,88 @@
-// Strike test bench. ?spell=meteor&tier=perfect&loop plays it over and over; otherwise drive it with vfxTest below.
-import * as THREE from 'three/webgpu'
-import { harness } from './harness.ts'
-import { clock, tick } from '../src/scene/clock.ts'
-import { part, toonMaterial } from '../src/scene/toon.ts'
+// The spells in the finished scene, moved forward by hand so screenshots are exact. ?shot=title picks the camera.
+import { tick } from '../src/scene/clock.ts'
+import { createMage } from '../src/scene/mage.ts'
+import { createStage } from '../src/scene/stage.ts'
 import { createVfx } from '../src/scene/vfx.ts'
-import { SPELLS, type Element } from '../src/rules/spells.ts'
-import type { Charge, Stage } from '../src/types.ts'
+import { RATE, spellOf } from '../src/rules/spells.ts'
+import { PLAYER_X, RIVAL_X, type Bolt, type Mage, type Shot } from '../src/types.ts'
 import type { Tier } from '../src/rules/rune.ts'
 
 // Others save files while this page is being photographed: don't let that reload it.
 import.meta.hot?.on('vite:beforeFullReload', (payload) => { payload.path = '/none.html' })
-
-const q = new URLSearchParams(location.search)
-const VIEWS = {
-  wide: { eye: [0, 2.6, 10.5], look: [0, 1.2, 0] },
-  clash: { eye: [0, 1.3, 9.5], look: [0, 2.1, 0] },
-  cast: { eye: [-6.9, 2.3, 2.6], look: [1.2, 1.65, -0.4] },
-  impact: { eye: [1.5, 0.85, 4.6], look: [3.1, 1.75, 0] },
-}
-const h = await harness({ ...VIEWS.wide, fov: 46 })
-const add = (g: THREE.BufferGeometry, hex: number, flat: boolean, x: number, y: number) => {
-  const mesh = new THREE.Mesh(part(g, hex), toonMaterial({ flat }))
-  mesh.position.set(x, y, 0)
-  mesh.castShadow = mesh.receiveShadow = true
-  h.scene.add(mesh)
-}
-add(new THREE.CylinderGeometry(7, 7, 0.3, 48), 0x5b587f, true, 0, -0.15)
-add(new THREE.CapsuleGeometry(0.28, 1.1, 8, 20), 0x3b4a86, false, -4, 0.85)
-add(new THREE.CapsuleGeometry(0.28, 1.1, 8, 20), 0x7a3550, false, 4, 0.85)
-const spot = (x: number, y: number, z = 0) => {
-  const o = new THREE.Object3D()
-  o.position.set(x, y, z)
-  h.scene.add(o)
-  return o
-}
-const hands = [spot(-3.35, 1.5, 0.15), spot(3.35, 1.5, -0.15)], chests = [spot(-4, 1.3), spot(4, 1.3)], middle = spot(0, 1.5)
-
-const calls: string[] = []
-const stage = {
-  scene: h.scene, camera: h.camera, renderer: h.renderer, spellLight: h.spellLight,
-  shot() {}, render() {},
-  lightUp(at: THREE.Vector3, color: THREE.Color, intensity: number) {
-    if (intensity < h.spellLight.intensity) return
-    h.spellLight.position.copy(at)
-    h.spellLight.color.copy(color)
-    h.spellLight.intensity = intensity
-  },
-  track: (o: unknown) => calls.push(o ? 'track' : 'untrack'),
-  shake: (t: number) => calls.push('shake ' + t),
-} as unknown as Stage
-const vfx = createVfx(stage)
-
-const view = (name: keyof typeof VIEWS) => {
-  h.camera.position.fromArray(VIEWS[name].eye)
-  h.camera.lookAt(new THREE.Vector3().fromArray(VIEWS[name].look))
-  h.camera.updateMatrixWorld()
-}
-const charges: Charge[] = []
-const spellOf = (id: string) => SPELLS.find((s) => s.id === id)!
-/** Advance exactly this many scaled seconds, then hold still. */
-const step = (seconds: number) => {
-  clock.scale = 1
-  for (const end = clock.time + seconds - 1e-6; clock.time < end;) {
-    h.spellLight.intensity *= 0.9
-    tick(1 / 60)
-    vfx.update()
-  }
-  clock.scale = 0
-}
-Object.assign(window, {
-  vfxTest: {
-    view, calls,
-    begin(side: number, weave: Element[] | null, amount = 1) {
-      charges[side] = vfx.charge(hands[side], weave)
-      charges[side].grow(amount)
-    },
-    charges, step,
-    launch(id: string, tier: Tier, side = 0, meet = false) {
-      calls.length = 0
-      void vfx.strike(charges[side], spellOf(id), meet ? middle : chests[1 - side], tier).then(() => calls.push('contact'))
-    },
-    onward(id: string, tier: Tier, side = 0) { void vfx.strike(middle, spellOf(id), chests[1 - side], tier) },
-  },
+const [stage, player, rival] = await Promise.all([createStage(document.querySelector<HTMLCanvasElement>('#view')!), createMage('player'), createMage('rival')])
+const mages: [Mage, Mage] = [player, rival]
+mages.forEach((mage, i) => {
+  mage.root.position.x = i ? RIVAL_X : PLAYER_X
+  mage.root.rotation.y = i ? -Math.PI / 2 : Math.PI / 2
+  stage.scene.add(mage.root)
 })
-if (q.has('loop')) {
-  let last = -9
-  h.start(() => {
-    if (clock.time - last > 4) {
-      last = clock.time
-      const spell = spellOf(q.get('spell') ?? 'fireball')
-      const c = vfx.charge(hands[0], spell.weave)
-      for (const i of [1, 2, 3]) setTimeout(() => c.grow(i / 3), i * 400)
-      setTimeout(() => void vfx.strike(c, spell, chests[1], (q.get('tier') ?? 'steady') as Tier), 1700)
-    }
-    h.spellLight.intensity *= 0.9
+const vfx = createVfx(stage)
+const charges = mages.map(vfx.charge)
+const guards = mages.map(vfx.guard)
+let bolts: Bolt[] = []
+let cost = 0
+
+const step = (seconds: number) => {
+  for (let i = Math.max(1, Math.round(seconds * 60)); i > 0; i--) {
+    tick(1 / 60)
+    for (const mage of mages) mage.update()
+    const before = performance.now()
     vfx.update()
-  })
-} else {
-  h.start(() => { if (clock.scale) vfx.update() })
+    cost = performance.now() - before
+    // Every other frame is enough, and always the last.
+    if (i % 2) stage.render()
+  }
 }
+const bench = {
+  stage, vfx, step, mages, charges, guards,
+  cost: () => cost,
+  launch(side: 0 | 1, id: string, tier: Tier = 'steady') {
+    const spell = spellOf(id)
+    const bolt = vfx.launch(mages[side].hand, spell, mages[1 - side].chest, tier, spell.flight / RATE)
+    bolts.push(bolt)
+    return bolt
+  },
+  burst() {
+    for (const bolt of bolts) bolt.burst()
+    bolts = []
+  },
+  /** One strike in four moments: early, just before it lands, the burst, and 0.6 s later. */
+  async strike(side: 0 | 1, id: string, tier: Tier = 'steady', burst = 0.1) {
+    const flight = spellOf(id).flight / RATE
+    bench.launch(side, id, tier)
+    step(flight * 0.4)
+    await tile(id)
+    step(flight * 0.45)
+    await tile('')
+    step(flight * 0.15)
+    bench.burst()
+    step(burst)
+    await tile('')
+    step(0.6 - burst)
+    await tile('+0.6 s')
+    step(0.8)
+  },
+  sheet(columns: number, rows: number) {
+    sheet.hidden = false
+    sheet.width = innerWidth
+    sheet.height = innerHeight
+    Object.assign(grid, { columns, rows, next: 0 })
+  },
+  tile: (label: string) => tile(label),
+}
+const sheet = document.querySelector<HTMLCanvasElement>('#sheet')!
+const grid = { columns: 4, rows: 3, next: 0 }
+async function tile(label: string) {
+  // Three draws the scene pass once per browser frame, however often it is asked.
+  await new Promise(requestAnimationFrame)
+  stage.render()
+  const g = sheet.getContext('2d')!, w = sheet.width / grid.columns, h = sheet.height / grid.rows
+  const x = (grid.next % grid.columns) * w, y = Math.floor(grid.next++ / grid.columns) * h
+  g.drawImage(stage.renderer.domElement, x, y, w, h)
+  g.fillStyle = '#fff'
+  g.font = '12px sans-serif'
+  g.fillText(`${label} ${stage.stats().drawCalls}`, x + 6, y + 14)
+}
+stage.shot((new URLSearchParams(location.search).get('shot') ?? 'fight') as Shot)
+step(1.5)
+Object.assign(window, { bench })

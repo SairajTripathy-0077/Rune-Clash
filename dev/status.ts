@@ -7,10 +7,11 @@ import { createParticles } from '../src/scene/particles.ts'
 import { createStatus } from '../src/scene/status.ts'
 import { part, toonMaterial } from '../src/scene/toon.ts'
 import type { Cue, Pose, Stage } from '../src/types.ts'
-import type { Element } from '../src/rules/spells.ts'
+
 
 // eye, look. wide and hurt copy stage.ts.
 const VIEWS = {
+  fight: [-7.3, 2.6, 2.1, 3, 1.35, -0.7],
   wide: [-4.9, 1.2, 7.6, 0.5, 2.55, -0.5],
   hurt: [-1.6, 0.85, 4.4, -3.2, 1.75, 0],
   near: [-1.8, 2.1, 3.9, -4, 1.55, 0],
@@ -70,8 +71,8 @@ h.start(frame)
 Object.assign(window, {
   t: {
     view, step, calls,
-    cue: (kind: Cue, side: number, element?: Element) => status.cue(kind, mages[side], element),
-    afflict: (side: number, burning: boolean, jinxed: boolean) => status.afflict(mages[side], { burning, jinxed }),
+    cue: (kind: Cue, side: number) => status.cue(kind, mages[side]),
+    afflict: (side: number, burning: boolean, jinxed: boolean, focused = false) => status.afflict(mages[side], { burning, jinxed, focused }),
     pose: (side: number, name: Pose) => mages[side].pose(name),
   },
 })

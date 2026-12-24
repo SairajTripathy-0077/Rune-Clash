@@ -1,48 +1,44 @@
 import './screens.css'
-import type { Difficulty } from '../rules/ai.ts'
+import { RIVALS, type Rival } from '../rules/ladder.ts'
 import { GLYPHS } from '../rules/rune.ts'
-import { SPELLS, type Element as Elem, type Spell, type SpellType } from '../rules/spells.ts'
-import type { Screens, Settings } from '../types.ts'
-import { ready } from './hud.ts'
+import { spellOf, type SpellType } from '../rules/spells.ts'
+import type { Next, Progress, Screens, Settings } from '../types.ts'
 import { ELEMENT_COLOR, ELEMENT_ICON, TYPE_ICON } from './icons.ts'
-
-const RIVALS: [Difficulty, string, string][] = [
-  ['apprentice', 'Apprentice', 'Forgiving. Learn the runes.'],
-  ['adept', 'Adept', 'A fair fight.'],
-  ['archmage', 'Archmage', 'Reads you like a book.'],
-]
 
 // ---- drawings ----
 
-const icon = (path: string) => `<svg class="rc-icon" viewBox="0 0 64 64" aria-hidden="true"><path fill-rule="evenodd" d="${path}"/></svg>`
+const icon = (path: string, cls = '', color = 'currentColor') =>
+  `<svg class="rc-icon ${cls}" viewBox="0 0 64 64" aria-hidden="true"><path fill="${color}" fill-rule="evenodd" d="${path}"/></svg>`
 const cap = (word: string) => word[0].toUpperCase() + word.slice(1)
+const rune = (id: string) => `M${GLYPHS[id].map((p) => `${p.x} ${p.y}`).join('L')}`
 
-/** A hexagonal element stone, the same one the health plaques carry. Drawn around 0,0 and 64 wide. */
-const gem = (e: Elem, spent = false) => `
-  <g transform="translate(-32 -32)" stroke-linejoin="round">
-    <path d="M32 3L58 17V47L32 61L6 47V17Z" fill="${spent ? '#423d4e' : '#171030'}" stroke="#0c0820" stroke-width="6"/>
-    <path d="M32 10L52 21V43L32 54L12 43V21Z" fill="none" stroke="${spent ? '#1b1724' : ELEMENT_COLOR[e]}" stroke-width="5"/>
-    <path d="${ELEMENT_ICON[e]}" fill-rule="evenodd" transform="translate(14.7 14.7) scale(.54)" fill="${spent ? '#8c8798' : ELEMENT_COLOR[e]}"/>
-    ${spent ? '<path d="M41 5L29 24L39 33L24 45L29 60M29 24L13 27" fill="none" stroke="#f2e6cf" stroke-width="4"/>' : ''}
-  </g>`
-const gems = (weave: Elem[]) =>
-  `<svg class="rc-gems" viewBox="0 0 ${weave.length * 64} 64" style="--n:${weave.length}" role="img" aria-label="${weave.map(cap).join(' and ')}">${weave
-    .map((e, i) => `<g transform="translate(${32 + i * 64} 32)">${gem(e)}</g>`)
-    .join('')}</svg>`
-
-/** How hard a rival is, as one, two or three set stones. */
-const seal = (rank: number) => `
-  <svg class="rc-seal" viewBox="0 0 64 64" aria-hidden="true">
-    <circle cx="32" cy="32" r="28" fill="#e8b04a" stroke="#0c0820" stroke-width="5"/>
-    <circle cx="32" cy="32" r="20.5" fill="#160d2b" stroke="#0c0820" stroke-width="3"/>
-    ${[[[32, 32]], [[24, 32], [40, 32]], [[32, 24], [23, 38], [41, 38]]][rank]
-      .map(([x, y]) => `<path d="M${x} ${y - 9}L${x + 7} ${y}L${x} ${y + 9}L${x - 7} ${y}Z" fill="#ff7a2e"/><path d="M${x} ${y - 9}L${x + 7} ${y}H${x - 7}Z" fill="#ffd773"/>`)
-      .join('')}
+/** Hat or hair on a 100x100 square, then the colours of coat and eyes. */
+const LOOKS: Record<string, [string, string, string]> = {
+  pip: ['M20 45C34 36 66 36 80 45C70 46 62 40 60 30C58 18 70 16 77 23C68 3 44 6 40 26C38 38 32 45 20 45Z', '#a8482c', '#ffd773'],
+  marrow: ['M50 14C76 14 78 40 76 62L86 88H66C70 66 68 46 50 41C32 46 30 66 34 88H14L24 62C22 40 24 14 50 14Z', '#8f8aa6', '#ffe9b8'],
+  quill: ['M18 43C16 25 44 18 62 23C80 27 84 38 80 45C60 36 38 36 18 43ZM56 25C64 12 78 4 95 2C92 18 80 29 62 33Z', '#2f7f6d', '#c8ffe6'],
+  ondine: ['M50 16C78 16 80 46 78 64C78 80 88 88 95 92C80 97 68 90 66 74C68 58 66 44 50 37C34 44 32 58 34 74C32 90 20 97 5 92C12 88 22 80 22 64C20 46 22 16 50 16Z', '#2b6fb0', '#a9e6ff'],
+  corvane: ['M30 43L22 17L38 29L50 8L62 29L78 17L70 43C58 36 42 36 30 43ZM5 98L15 52L35 75ZM95 98L85 52L65 75Z', '#5a3a94', '#ff8a70'],
+  bramm: ['M28 45C28 20 72 20 72 45C58 37 42 37 28 45ZM31 36C15 37 8 26 10 9C18 23 28 23 37 25ZM69 36C85 37 92 26 90 9C82 23 72 23 63 25ZM31 63C40 71 60 71 69 63C71 82 58 96 50 100C42 96 29 82 31 63Z', '#7a6148', '#ffb52e'],
+  isaura: ['M16 47C30 38 70 38 84 47C75 40 78 20 90 5C70 6 58 17 50 30C42 17 30 6 10 5C22 20 25 40 16 47Z', '#b03048', '#ff9a4e'],
+  vesper: ['M2 47C24 34 34 36 38 32L51 0L62 32C66 36 76 34 98 47C74 52 26 52 2 47Z', '#33408f', '#c9a2ff'],
+}
+const bust = ({ id }: Rival, unknown = false) => {
+  const [hat, coat, eyes] = LOOKS[id] ?? LOOKS.vesper
+  const [cloth, glow] = unknown ? ['#0c0820', '#54447f'] : [coat, eyes]
+  return `
+  <svg class="rc-bust" viewBox="0 0 100 100" aria-hidden="true">
+    <circle cx="50" cy="52" r="46" fill="${unknown ? '#2a2146' : '#6d5bb0'}" stroke="#0c0820" stroke-width="4"/>
+    ${unknown ? '' : '<path d="M50 6A46 46 0 0 1 96 52A46 46 0 0 1 82 85A46 46 0 0 0 50 6Z" fill="#8b74c4"/>'}
+    <g stroke="#0c0820" stroke-width="4" stroke-linejoin="round">
+      <path d="M16 83C22 74 36 71 50 71C64 71 78 74 84 83A46 46 0 0 1 16 83Z" fill="${cloth}"/>
+      <ellipse cx="50" cy="55" rx="16" ry="19" fill="#160d2b"/><path d="${hat}" fill="${cloth}"/>
+    </g>
+    <path d="M38 53L48 57L45 61L39 59ZM62 53L52 57L55 61L61 59Z" fill="${glow}"/>
   </svg>`
+}
 
-const rune = (e: Elem) => `M${GLYPHS[e].map((p) => `${p.x} ${p.y}`).join('L')}`
-
-// Lettered with a broad nib, like the runes. The e is the air rune and the a is the earth rune, stroke for stroke.
+// Lettered with a broad nib, like the runes. The e is a gust winding up, the a a squared spiral cut in stone.
 const LOGO = `
 <svg viewBox="-6 0 482 390" role="img" aria-label="Runeclash">
   <defs>
@@ -58,107 +54,91 @@ const LOGO = `
   </g>
 </svg>`
 
-const WEAVE_ART = `
+const DRAW_ART = `
   <svg viewBox="0 0 240 170" aria-hidden="true">
-    <path d="M62 62L120 122L178 62" fill="none" stroke="#0c0820" stroke-width="13"/>
-    <path d="M62 62L120 122" stroke="${ELEMENT_COLOR.fire}" stroke-width="6"/><path d="M178 62L120 122" stroke="${ELEMENT_COLOR.air}" stroke-width="6"/>
-    <g transform="translate(62 52) scale(1.2)">${gem('fire')}</g><g transform="translate(178 52) scale(1.2)">${gem('air')}</g>
-    <path d="M30 116H210L226 137L210 158H30L14 137Z" fill="#0c0820" stroke="#e8b04a" stroke-width="3"/>
-    <g transform="translate(36 125) scale(.38)"><path d="${TYPE_ICON.strike}" fill="#e8b04a" fill-rule="evenodd"/></g>
-    <text x="133" y="145" text-anchor="middle" font-size="25" font-weight="800">Firestorm</text>
+    <g transform="translate(-4 6) scale(.158)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="${rune('fireball')}" stroke="#0c0820" stroke-width="120"/><path d="${rune('fireball')}" stroke="${ELEMENT_COLOR.fire}" stroke-width="66"/><path d="${rune('fireball')}" stroke="#fff0c8" stroke-width="22"/>
+      <path d="M840 230L960 150M880 390L1010 370" stroke="#54447f" stroke-width="26"/>
+    </g>
+    <circle cx="62" cy="104" r="19" fill="none" stroke="#f2e6cf" stroke-width="3" stroke-dasharray="9 6"/><circle cx="62" cy="104" r="11" fill="#f2e6cf" stroke="#0c0820" stroke-width="4"/>
+    <text x="180" y="122" text-anchor="middle" font-size="27" font-weight="900">Fireball</text>
+    <text x="180" y="146" text-anchor="middle" font-size="21" font-weight="800" fill="#ffd773">Perfect</text>
   </svg>`
 
-const TRACE_ART = `
+const GUARD_ART = `
   <svg viewBox="0 0 240 170" aria-hidden="true">
-    <g transform="translate(37 2) scale(.166)" fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <path d="${rune('water')}" stroke="#0c0820" stroke-width="110"/>
-      <path d="${rune('water')}" stroke="#54447f" stroke-width="58"/>
-      <g class="rc-trace">
-        <path pathLength="100" d="${rune('water')}" stroke="${ELEMENT_COLOR.water}" stroke-width="58"/>
-        <path pathLength="100" d="${rune('water')}" stroke="#eaf6ff" stroke-width="20"/>
-      </g>
-    </g>
-    <circle cx="47" cy="135" r="11" fill="#f2e6cf" stroke="#0c0820" stroke-width="4"/>
-    <text x="172" y="150" text-anchor="middle" font-size="25" font-weight="900" fill="#ffd773">Perfect</text>
+    <path d="M222 26L140 62" stroke="#0c0820" stroke-width="20"/><path d="M222 26L140 62" stroke="${ELEMENT_COLOR.fire}" stroke-width="10" stroke-dasharray="34 7"/>
+    <path d="M136 100L196 128" stroke="#0c0820" stroke-width="20"/><path d="M136 100L196 128" stroke="#ffd773" stroke-width="10"/><path d="M224 141L188 140L200 113Z" fill="#ffd773" stroke="#0c0820" stroke-width="4"/>
+    <circle cx="82" cy="80" r="62" fill="none" stroke="#ffd773" stroke-width="4" stroke-dasharray="20 12"/>
+    <g transform="translate(34 32) scale(1.5)"><path d="${TYPE_ICON.ward}" fill="#f2e6cf" fill-rule="evenodd" stroke="#0c0820" stroke-width="5" paint-order="stroke"/></g>
+    <path d="M136 50L143 70L164 66L149 82L163 98L142 94L134 113L128 93L112 82L128 71Z" fill="#fff3dc" stroke="#0c0820" stroke-width="4" stroke-linejoin="round"/>
   </svg>`
 
 const TRIANGLE_ART = (() => {
-  const node = (type: SpellType, x: number, y: number) => `
+  const node = (type: SpellType, word: string, x: number, y: number) => `
     <g transform="translate(${x} ${y})">
       <path d="M-24 -24H24L33 0L24 24H-24L-33 0Z" fill="#0c0820" stroke="#e8b04a" stroke-width="3"/>
       <path d="${TYPE_ICON[type]}" transform="translate(-16 -16) scale(.5)" fill="#f2e6cf" fill-rule="evenodd"/>
-      <text y="43" text-anchor="middle" font-size="21" font-weight="900" fill="#f2e6cf">${cap(type)}</text>
+      <text y="43" text-anchor="middle" font-size="22" font-weight="900">${word}</text>
     </g>`
   const arrow = (d: string, tip: string) => `<path d="${d}" fill="none" stroke="#ff7a2e" stroke-width="5"/><path d="${tip}" fill="#ff7a2e"/>`
-  const verb = (word: string, x: number, y: number) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="18" font-weight="700" fill="#ffd773">${word}</text>`
+  const verb = (word: string, x: number, y: number) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="19" font-weight="700" fill="#ffd773">${word}</text>`
   return `
-  <svg viewBox="14 0 274 210" role="img" aria-label="Strike breaks Hex. Hex slips past Ward. Ward blocks Strike.">
+  <svg viewBox="4 0 292 210" role="img" aria-label="Strikes interrupt hexes. Hexes slip past guards. Guards stop strikes.">
     ${arrow('M186 52L240 110', 'M253 124L230 113L245 99Z')}
     ${arrow('M206 160H108', 'M88 160L109 149V171Z')}
     ${arrow('M52 124L104 66', 'M118 50L112 75L96 61Z')}
-    ${verb('breaks', 250, 82)}${verb('slips past', 150, 186)}${verb('blocks', 52, 82)}
-    ${node('strike', 150, 28)}${node('hex', 250, 160)}${node('ward', 50, 160)}
+    ${verb('interrupts', 254, 80)}${verb('slips past', 150, 186)}${verb('stops', 56, 80)}
+    ${node('strike', 'Strike', 150, 28)}${node('hex', 'Hex', 250, 160)}${node('ward', 'Guard', 50, 160)}
   </svg>`
 })()
 
-const REST_ART = `
+const PACE_ART = (() => {
+  const page = (x: number, id: string, color: string, wait = 0) => `
+    <g transform="translate(${x} 12)">
+      <path d="M10 0H48L58 10V74H0V10Z" fill="#2a2146" stroke="#0c0820" stroke-width="8"/><path d="M10 0H48L58 10V74H0V10Z" fill="none" stroke="#e8b04a" stroke-width="3"/>
+      <path d="${rune(id)}" transform="translate(8 13) scale(.042)" fill="none" stroke="${color}" stroke-width="95" stroke-linejoin="round" stroke-linecap="round"/>
+      ${wait ? `<path d="M2 24H56V72H2Z" fill="#0c0820" opacity=".86"/><text x="29" y="58" text-anchor="middle" font-size="30" font-weight="900">${wait}</text>` : ''}
+    </g>`
+  const bar = (y: number, color: string, amount: number, word: string) => `
+    <rect x="84" y="${y}" width="138" height="17" fill="#0c0820" stroke="#e8b04a" stroke-width="2.5"/><rect x="87" y="${y + 3}" width="${132 * amount}" height="11" fill="${color}"/>
+    <text x="74" y="${y + 15}" text-anchor="end" font-size="21" font-weight="800">${word}</text>`
+  return `
   <svg viewBox="0 0 240 170" aria-hidden="true">
-    <text x="120" y="24" text-anchor="middle" font-size="19" font-weight="700">You cast Firestorm</text>
-    ${(['fire', 'water', 'earth', 'air'] as Elem[]).map((e, i) => `<g transform="translate(${33 + i * 58} 80) scale(.84)">${gem(e, e === 'fire' || e === 'air')}</g>`).join('')}
-    <path d="M33 114v18H207v-18" fill="none" stroke="#e8b04a" stroke-width="3"/>
-    <text x="120" y="157" text-anchor="middle" font-size="19" font-weight="700" fill="#ffd773">Resting for a turn</text>
+    ${page(14, 'ember', ELEMENT_COLOR.fire)}${page(91, 'ice-lance', ELEMENT_COLOR.water, 3)}${page(168, 'stone-wall', ELEMENT_COLOR.earth)}
+    ${bar(106, '#3aa8ff', 0.62, 'Mana')}${bar(138, '#e8b04a', 1, 'Focus')}
   </svg>`
+})()
 
 // ---- words ----
 
-const GROUPS: [SpellType, string][] = [
-  ['strike', 'Deals its power as damage. When two strikes meet, the stronger one gets through.'],
-  ['ward', 'Stops a strike up to its power, and throws half of that back.'],
-  ['hex', 'Deals half its power as damage. Fails against a strike.'],
-]
-
-function extraOf({ type, extra }: Spell): string {
-  if (extra === 'burn') return `${type === 'ward' ? 'If it stops a strike, sets' : 'Sets'} your rival alight: 4 more damage after the next clash.`
-  if (extra === 'heal') return 'Heals you for 8, unless a hex slips past.'
-  if (extra === 'jinx') return 'Your rival’s next spell is a quarter weaker.'
-  if (extra === 'drain') return 'Your rival loses one more element for a turn.'
-  if (extra === 'reflect') return 'Throws back everything it stops, not just half.'
-  return 'No extra, just raw power.'
-}
-
 const HELP = `
   <ol class="rc-steps">
-    <li><div class="rc-art">${WEAVE_ART}</div><div><h3>Weave a spell</h3><p>Pick two or three elements. Each mix is a different spell.</p></div></li>
-    <li><div class="rc-art">${TRACE_ART}</div><div><h3>Trace its runes</h3><p>Accuracy is power. Perfect adds a quarter, a fizzle loses half.</p></div></li>
-    <li class="rc-wide"><div class="rc-art">${TRIANGLE_ART}</div><div><h3>Outguess your rival</h3><p>You both choose in secret, then the spells clash.</p></div></li>
-    <li><div class="rc-art">${REST_ART}</div><div><h3>Watch what rests</h3><p>Used elements rest for a turn. You can see your rival’s, and they can see yours.</p></div></li>
-  </ol>
-  <h2 class="rc-chapter">Spellbook</h2>
-  <p class="rc-lead">A spell’s extra only happens if the spell works.</p>
-  <div class="rc-book">${GROUPS.map(([type, rule]) => `
-    <section>
-      <h3>${icon(TYPE_ICON[type])}${cap(type)}</h3>
-      <p class="rc-rule">${rule}</p>
-      <ul>${SPELLS.filter((s) => s.type === type).map((s) => `
-        <li>${gems(s.weave)}<div><h4>${s.name} <span>Power ${s.power}</span></h4><p>${extraOf(s)}</p></div></li>`).join('')}
-      </ul>
-    </section>`).join('')}
-  </div>`
+    <li><div class="rc-art">${DRAW_ART}</div><div><h3>Draw to cast</h3><p>Draw a spell’s rune from memory, anywhere on the screen. The cleaner it is, the harder it hits.</p></div></li>
+    <li><div class="rc-art">${GUARD_ART}</div><div><h3>Block, or throw it back</h3><p>Hold <b>Space</b> or the shield button to block. Tap it just before a strike lands to send it back.</p></div></li>
+    <li class="rc-wide"><div class="rc-art">${TRIANGLE_ART}</div><div><h3>Read your rival</h3><p>The mark over their head shows what is coming. Strikes interrupt hexes, hexes slip past guards, guards stop strikes.</p></div></li>
+    <li><div class="rc-art">${PACE_ART}</div><div><h3>Keep your rhythm</h3><p>Spells cost mana, and a used page rests. Perfect runes and parries fill your focus: when full, your next big spell surges.</p></div></li>
+  </ol>`
 
+const choice = (name: string, heading: string, options: [string, string][]) => `
+  <fieldset class="rc-choice"><legend>${heading}</legend>${options
+    .map(([value, word]) => `<label><input type="radio" name="${name}" value="${value}"><span>${word}</span></label>`)
+    .join('')}</fieldset>`
 const SETTINGS = `
   <label class="rc-row"><span>Effects</span><input type="range" name="volume" min="0" max="100" step="5"><output></output></label>
   <label class="rc-row"><span>Music</span><input type="range" name="music" min="0" max="100" step="5"><output></output></label>
-  <label class="rc-row rc-switch"><span>Turn timer</span><input type="checkbox" role="switch" name="timer" aria-describedby="rc-timer-note"><i aria-hidden="true"></i><b aria-hidden="true"></b></label>
-  <p class="rc-note" id="rc-timer-note">Turn it off to take as long as you like. Changes start with the next turn.</p>
-  <p class="rc-credits">Lettering: Grenze Gotisch by The Grenze Gotisch Project Authors, under the SIL Open Font License 1.1. 3D: three.js by the three.js authors, under the MIT License.</p>`
+  ${choice('pace', 'Duel speed', [['1', 'Full'], ['0.8', 'Relaxed 80%'], ['0.6', 'Slow 60%']])}
+  ${choice('quality', 'Picture quality', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}
+  <label class="rc-row rc-switch"><span>Left-handed</span><input type="checkbox" role="switch" name="lefty"><i aria-hidden="true"></i><b aria-hidden="true"></b></label>
+  <p class="rc-credits">Lettering: Grenze Gotisch by The Grenze Gotisch Project Authors, SIL Open Font License 1.1. 3D: three.js by the three.js authors, MIT License.</p>`
 
 const ENDINGS = {
-  win: { word: 'Victory', line: (n: string) => `Your rival fell in ${n}.` },
-  lose: { word: 'Defeat', line: (n: string) => `You fell in ${n}.` },
-  draw: { word: 'Draw', line: (n: string) => `You both fell in ${n}.` },
+  win: { word: 'Victory', line: (name: string) => `${name} is beaten.` },
+  lose: { word: 'Defeat', line: (name: string) => `${name} wins this one.` },
+  draw: { word: 'Draw', line: (name: string) => `You and ${name} fell together.` },
 }
 const ENDING_ART = {
-  win: `<svg viewBox="-300 -150 600 300" aria-hidden="true"><path fill="#e8b04a" stroke="#0c0820" stroke-width="5" stroke-linejoin="round" d="${Array.from({ length: 24 }, (_, i) => {
+  win: `<svg viewBox="-300 -150 600 300" aria-hidden="true"><path class="rc-rays" fill="#e8b04a" stroke="#0c0820" stroke-width="5" stroke-linejoin="round" d="${Array.from({ length: 24 }, (_, i) => {
     const a = (i * Math.PI) / 12
     const at = (t: number, r: number) => `${(Math.cos(t) * r * 1.9).toFixed(1)} ${(Math.sin(t) * r).toFixed(1)}`
     return `M${at(a - 0.05, 78)}L${at(a, i % 2 ? 112 : 146)}L${at(a + 0.05, 78)}Z`
@@ -173,31 +153,27 @@ const ENDING_ART = {
 
 // ---- storage ----
 
-const KEY = 'runeclash'
-type Saved = { settings: Settings; rival: Difficulty | null }
+const KEY = 'runeclash.settings'
 
-function load(): Saved {
-  let raw: { settings?: Partial<Settings>; rival?: unknown } | null = null
+function load(): Settings {
+  let raw: Partial<Record<keyof Settings, unknown>> | null = null
   try {
     raw = JSON.parse(localStorage.getItem(KEY) ?? 'null')
   } catch {} // blocked or broken storage: start fresh
   const level = (v: unknown, normal: number) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : normal)
   return {
-    settings: { volume: level(raw?.settings?.volume, 0.8), music: level(raw?.settings?.music, 0.6), timer: raw?.settings?.timer !== false },
-    rival: RIVALS.find(([id]) => id === raw?.rival)?.[0] ?? null,
+    volume: level(raw?.volume, 0.8),
+    music: level(raw?.music, 0.6),
+    quality: (['low', 'medium', 'high'] as const).find((q) => q === raw?.quality) ?? 'auto',
+    pace: ([0.8, 0.6] as const).find((p) => p === raw?.pace) ?? 1,
+    lefty: raw?.lefty === true,
   }
 }
 
 // ---- screens ----
 
-export function createScreens(root: HTMLElement, onSettings: (settings: Settings) => void): Screens {
-  const saved = load()
-  const { settings } = saved
-  const save = () => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(saved))
-    } catch {} // blocked or full: the choice still holds for this visit
-  }
+export function createScreens(root: HTMLElement, onSettings: (settings: Settings) => void, openBook: () => Promise<void>): Screens {
+  const settings = load()
 
   // <dialog> traps focus, closes on Escape and returns focus by itself.
   function dialog(name: string, heading: string, body: string): HTMLDialogElement {
@@ -216,27 +192,32 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
   const help = dialog('help', 'How to play', HELP)
   help.querySelector('.rc-body')!.setAttribute('tabindex', '0')
   const options = dialog('settings', 'Settings', SETTINGS)
-  const menu = dialog('menu', 'Paused', `
+  const rivals = dialog('rivals', 'Rivals', '<ol class="rc-climb rc-list"></ol>')
+  const pause = dialog('pause', 'Paused', `
     <div class="rc-list">
-      <button type="button" class="rc-button rc-main" data-close>Back to the duel</button>
+      <button type="button" class="rc-button rc-main" data-close autofocus>Back to the duel</button>
       <button type="button" class="rc-button" data-open="help">How to play</button>
       <button type="button" class="rc-button" data-open="settings">Settings</button>
       <button type="button" class="rc-button" data-open="leave">Leave the duel</button>
     </div>`)
   const leave = dialog('leave', 'Leave the duel?', `
-    <p>This duel ends here and won’t be saved.</p>
+    <p>You give up this duel. Your pages are safe.</p>
     <div class="rc-list">
-      <button type="button" class="rc-button rc-main" data-close>Keep playing</button>
+      <button type="button" class="rc-button rc-main" data-close autofocus>Keep fighting</button>
       <button type="button" class="rc-button" data-leave>Leave</button>
     </div>`)
-  const dialogs = { help, settings: options, menu, leave }
+  const dialogs = { help, settings: options, rivals, pause, leave }
+  const isOpen = () => Object.values(dialogs).some((d) => d.open)
   const closeAll = () => Object.values(dialogs).reverse().forEach((d) => d.close())
 
-  root.addEventListener('click', (event) => {
-    const name = (event.target as Element).closest<HTMLElement>('[data-open]')?.dataset.open as keyof typeof dialogs | undefined
-    if (!name) return
+  function open(name: keyof typeof dialogs): void {
     dialogs[name].showModal()
     if (name === 'help') help.querySelector('.rc-body')!.scrollTop = 0
+    if (name === 'rivals') rivals.querySelector<HTMLElement>('[data-first]')!.focus()
+  }
+  root.addEventListener('click', (event) => {
+    const name = (event.target as Element).closest<HTMLElement>('[data-open]')?.dataset.open
+    if (name) open(name as keyof typeof dialogs)
   })
   // Arrow keys walk through any list of buttons.
   root.addEventListener('keydown', (event) => {
@@ -244,108 +225,150 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     const list = (event.target as Element).closest('.rc-list')
     if (!step || !list) return
     const buttons = [...list.querySelectorAll('button')]
-    buttons[(buttons.indexOf(event.target as HTMLButtonElement) + step + buttons.length) % buttons.length].focus()
+    // The upright ladder is climbed from the bottom, so its first rung is the lowest.
+    const flipped = event.key.length < 10 && getComputedStyle(list).flexDirection === 'column-reverse'
+    buttons[(buttons.indexOf(event.target as HTMLButtonElement) + (flipped ? -step : step) + buttons.length) % buttons.length].focus()
     event.preventDefault()
   })
 
   const inputs = [...options.querySelectorAll('input')]
   const paint = () => {
     for (const input of inputs) {
-      if (input.name === 'timer') {
-        input.checked = settings.timer
-        input.parentElement!.querySelector('b')!.textContent = settings.timer ? 'On' : 'Off'
-        continue
+      const value = settings[input.name as keyof Settings]
+      if (input.type === 'radio') input.checked = input.value === String(value)
+      else if (input.type === 'checkbox') {
+        input.checked = settings.lefty
+        input.parentElement!.querySelector('b')!.textContent = settings.lefty ? 'On' : 'Off'
+      } else {
+        const percent = Math.round(Number(value) * 100)
+        input.value = String(percent)
+        input.style.setProperty('--at', `${percent}%`)
+        input.setAttribute('aria-valuetext', `${percent}%`)
+        input.parentElement!.querySelector('output')!.textContent = percent ? String(percent) : 'Off'
       }
-      const percent = Math.round(settings[input.name as 'volume' | 'music'] * 100)
-      input.value = String(percent)
-      input.style.setProperty('--at', `${percent}%`)
-      input.setAttribute('aria-valuetext', `${percent}%`)
-      input.parentElement!.querySelector('output')!.textContent = percent ? String(percent) : 'Off'
     }
   }
   paint()
   options.addEventListener('input', (event) => {
-    const input = event.target as HTMLInputElement
-    if (input.name === 'timer') settings.timer = input.checked
-    else settings[input.name as 'volume' | 'music'] = Number(input.value) / 100
+    const { name, value, checked } = event.target as HTMLInputElement
+    if (name === 'quality') settings.quality = value as Settings['quality']
+    else if (name === 'pace') settings.pace = Number(value) as Settings['pace']
+    else if (name === 'lefty') settings.lefty = checked
+    else settings[name as 'volume' | 'music'] = Number(value) / 100
     paint()
-    save()
+    try {
+      localStorage.setItem(KEY, JSON.stringify(settings))
+    } catch {} // blocked or full: the choice still holds for this visit
     onSettings(settings)
   })
 
-  const menuButton = document.createElement('button')
-  menuButton.type = 'button'
-  menuButton.className = 'rc-menu-button'
-  menuButton.dataset.open = 'menu'
-  menuButton.setAttribute('aria-label', 'Pause and menu')
-  menuButton.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 4H35L44 13V35L35 44H13L4 35V13Z"/><path d="M15 17H33M15 24H33M15 31H33"/></svg>'
-  menuButton.hidden = true
-  root.append(menuButton)
+  const pauseButton = document.createElement('button')
+  pauseButton.type = 'button'
+  pauseButton.className = 'rc-pause-button'
+  pauseButton.dataset.open = 'pause'
+  pauseButton.setAttribute('aria-label', 'Pause')
+  pauseButton.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 4H35L44 13V35L35 44H13L4 35V13Z"/><path d="M18 15V33M30 15V33"/></svg>'
+  pauseButton.hidden = true
+  root.append(pauseButton)
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.repeat || pauseButton.hidden || isOpen()) return
+    event.preventDefault() // or the same key press would close it again
+    open('pause')
+  })
   let onLeave = () => {}
   leave.querySelector('[data-leave]')!.addEventListener('click', () => {
     closeAll()
     onLeave()
   })
 
-  /** Show a full screen until one of its choices is made. */
-  function ask<T extends string>(name: string, label: string, html: string): Promise<T> {
+  /** Show a full screen until one of its choices is made. The chosen button may also sit in the rivals dialog. */
+  function ask(name: string, label: string, html: string): Promise<string> {
     const el = document.createElement('section')
-    el.className = `rc-screen ${name}`
+    el.className = `rc-screen rc-${name}`
     el.setAttribute('aria-label', label)
     el.innerHTML = html
     root.append(el)
     el.querySelector<HTMLElement>('[data-first]')!.focus({ preventScroll: true })
     return new Promise((resolve) => {
-      el.addEventListener('click', (event) => {
-        const choice = (event.target as Element).closest<HTMLElement>('[data-choice]')?.dataset.choice
-        if (!choice) return
+      const done = new AbortController()
+      root.addEventListener('click', async (event) => {
+        const button = (event.target as Element).closest<HTMLElement>('[data-choice]')
+        if (!button) return
+        if (button.dataset.choice === 'book') {
+          el.hidden = true
+          await openBook()
+          el.hidden = false
+          button.focus({ preventScroll: true })
+          return
+        }
+        done.abort()
+        closeAll()
         el.remove()
-        resolve(choice as T)
-      })
+        resolve(button.dataset.choice!)
+      }, { signal: done.signal })
     })
+  }
+  const button = (attributes: string, text: string, main = false) =>
+    `<button type="button" class="rc-button ${main ? 'rc-main' : ''}" ${attributes}>${text}</button>`
+
+  function drawClimb(beaten: number): void {
+    rivals.querySelector('ol')!.innerHTML = RIVALS.map((r, i) => {
+      const state = i < beaten ? 'beaten' : i === beaten ? 'next' : 'locked'
+      const first = i === Math.min(beaten, RIVALS.length - 1) ? 'data-first' : ''
+      const inside = `${bust(r, state === 'locked')}<strong>${state === 'locked' ? 'Unknown' : r.name}</strong><em>${{ beaten: 'Beaten', next: 'Next', locked: '' }[state]}</em>`
+      return `<li class="rc-${state}" style="--i:${i}">${state === 'locked'
+        ? `<div class="rc-rung">${inside}</div>`
+        : `<button type="button" class="rc-rung" data-choice="${r.id}" ${first}>${inside}</button>`}</li>`
+    }).join('')
   }
 
   return {
     settings,
     get paused() {
-      return !menuButton.hidden && Object.values(dialogs).some((d) => d.open)
+      return !pauseButton.hidden && isOpen()
     },
-    async title() {
-      ready()
-      const isNew = !saved.rival
-      const plate = (attributes: string, art: string, name: string, line: string) =>
-        `<button type="button" class="rc-plate" ${attributes}>${art}<strong>${name}</strong> <span>${line}</span></button>`
-      const rivals = RIVALS.map(([id, name, line], i) =>
-        plate(`data-choice="${id}" ${id === saved.rival ? 'data-first' : ''}`, seal(i), name, line)).join('')
-      const choice = await ask<Difficulty>(`rc-title ${isNew ? 'rc-new' : ''}`, 'Title', `
+    async menu({ beaten }: Progress) {
+      drawClimb(beaten)
+      const next = RIVALS.at(beaten)
+      const helpButton = button('data-open="help"', beaten ? 'How to play' : 'New here? How to play')
+      const id = await ask('title', 'Runeclash', `
         <h1>${LOGO}</h1>
         <div class="rc-list">
-          ${isNew ? `<button type="button" class="rc-button rc-main" data-open="help" data-first>New here? How to play</button>` : ''}
-          <h2>Choose your rival</h2>
-          ${rivals}
+          <button type="button" class="rc-fight" data-first ${next ? `data-choice="${next.id}"` : 'data-open="rivals"'}>
+            ${next ? bust(next) : icon(TYPE_ICON.strike)}<strong>Fight</strong> <span>${next ? next.name : 'Choose any rival'}</span></button>
+          ${beaten ? '' : helpButton}
           <div class="rc-pair">
-            ${isNew ? '' : '<button type="button" class="rc-button" data-open="help">How to play</button>'}
-            <button type="button" class="rc-button" data-open="settings">Settings</button>
+            ${button('data-open="rivals"', 'Rivals')}${button('data-choice="book"', 'Grimoire')}
+            ${beaten ? helpButton : ''}${button('data-open="settings"', 'Settings')}
           </div>
         </div>`)
-      saved.rival = choice
-      save()
-      return choice
+      return RIVALS.find((r) => r.id === id)!
     },
-    result(outcome, turns) {
-      const kind = outcome === 'draw' ? 'draw' : outcome === 0 ? 'win' : 'lose'
-      const { word, line } = ENDINGS[kind]
-      return ask(`rc-result rc-${kind}`, word, `
-        <div class="rc-ending" role="status">${ENDING_ART[kind]}<h1>${word}</h1></div>
-        <p class="rc-line">${line(turns === 1 ? 'one turn' : `${turns} turns`)}</p>
-        <div class="rc-list">
-          <button type="button" class="rc-button rc-main" data-choice="rematch" data-first>Rematch</button>
-          <button type="button" class="rc-button" data-choice="title">Change opponent</button>
-        </div>`)
+    async versus(rival) {
+      await ask('versus', `Your rival: ${rival.name}`, `
+        <div class="rc-intro">${bust(rival)}<div><h1>${rival.name}</h1><p>${rival.line}</p></div></div>
+        <div class="rc-brings">
+          <h2>What to expect</h2>
+          <ul>${rival.book.map(spellOf).map((s) => `
+            <li class="rc-${s.type}">${icon(TYPE_ICON[s.type], 'rc-type')}<div><strong>${s.name}</strong><span><b>${s.weight === 'grand' ? `Grand ${s.type}` : cap(s.type)}</b><i>${s.weave.map((e) => icon(ELEMENT_ICON[e], '', ELEMENT_COLOR[e])).join('')}</i></span></div></li>`).join('')}
+          </ul>
+        </div>
+        <div class="rc-list">${button('data-choice="duel" data-first', 'Duel', true)}${button('data-choice="book"', 'Change pages')}</div>`)
+    },
+    async result(outcome, rival, { seconds, parries, perfects }) {
+      const { word, line } = ENDINGS[outcome]
+      const fact = (value: string | number, name: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`
+      const again = (main: boolean) => button(`data-choice="again" ${main ? 'data-first' : ''}`, main ? 'Try again' : 'Fight again', main)
+      const on = (main: boolean) => button(`data-choice="ladder" ${main ? 'data-first' : ''}`, main ? 'Continue' : 'Back to the title', main)
+      return (await ask(`result rc-${outcome}`, word, `
+        <div class="rc-ending">${ENDING_ART[outcome]}<h1>${word}</h1></div>
+        <p class="rc-line">${line(rival.name)}</p>
+        <dl class="rc-facts">${fact(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, 'Time')}${fact(parries, 'Parries')}${fact(perfects, 'Perfect runes')}</dl>
+        <div class="rc-list">${outcome === 'win' ? on(true) + again(false) : again(true) + on(false)}</div>`)) as Next
     },
     inDuel(on, leaving) {
-      if (!on) closeAll()
-      menuButton.hidden = !on
+      closeAll()
+      pauseButton.hidden = !on
       onLeave = leaving
     },
   }

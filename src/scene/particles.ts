@@ -1,6 +1,6 @@
 // One pooled particle system: sparks, stars, flames, smoke, shards and drops, drawn hard-edged in a single draw call.
 import * as THREE from 'three/webgpu'
-import { cos, float, fwidth, instancedDynamicBufferAttribute, mix, positionGeometry, pow, select, sin, smoothstep, sqrt, texture, uv, varying, vec2, vec3, vec4 } from 'three/tsl'
+import { cameraProjectionMatrix, cameraViewMatrix, cos, float, Fn, fwidth, If, instancedDynamicBufferAttribute, mix, positionGeometry, pow, screenSize, sin, smoothstep, sqrt, texture, uv, varying, vec2, vec3, vec4 } from 'three/tsl'
 import type { Element } from '../rules/spells.ts'
 import { clock } from './clock.ts'
 
@@ -103,27 +103,15 @@ function createMaterial(buffer: THREE.InterleavedBuffer): THREE.SpriteNodeMateri
   material.scaleNode = vec2(a.w.mul(d.x), a.w)
   material.rotationNode = c.z
 
-  const p = uv().mul(2).sub(1).toVar()
-  const age = c.x, shape = c.y, seed = c.w
-  const isFlame = shape.equal(FLAME), isSmoke = shape.equal(SMOKE), isShard = shape.equal(SHARD), isDrop = shape.equal(DROP)
-  // Flame noise streams towards the tip. Smoke noise stays put, so puffs keep their billows as they erode.
-  const flow = select(isFlame, vec2(p.x.mul(0.16).sub(age.mul(0.5)), p.y.mul(0.13)), p.mul(0.21))
-  const n = texture(noiseMap, flow.add(vec2(seed, seed.mul(7.31))))
-  const r = p.length()
-
-  const tail = p.x.add(1).mul(0.5)
-  const spark = tail.mul(0.85).min(p.x.oneMinus().mul(2.5)).sub(p.y.abs())
-
-  const star = float(1).sub(sqrt(p.x.abs())).sub(sqrt(p.y.abs()))
-
-  // A curling teardrop, round at the left and pointed at the right.
-  const curl = p.y.add(sin(p.x.mul(3).sub(age.mul(8)).add(seed.mul(40))).mul(0.2).mul(tail))
-  const flame = sqrt(tail).mul(p.x.oneMinus()).mul(0.72).sub(curl.abs()).sub(n.g.sub(0.25).mul(0.5)).sub(age.mul(age).mul(0.75))
-
-  const eaten = smoothstep(0.25, 1, age).mul(n.g.mul(1.5).add(0.25))
-  const smoke = float(0.62).sub(r).add(n.r.sub(0.45).mul(0.6)).sub(eaten)
-
-  // Five random cuts. Each is linear across the quad, so the vertices do the trigonometry.
+  // Worked out once per corner instead of once per pixel.
+  const mid = varying(b.rgb), hot = varying(hotter(b.rgb)), deep = varying(deeper(b.rgb))
+  const depth = cameraViewMatrix.mul(vec4(a.xyz, 1)).z.negate()
+  /** How far one screen pixel reaches across the quad, which is 2 wide. */
+  const pixel = varying(depth.mul(4).div(cameraProjectionMatrix.mul(vec4(0, 1, 0, 0)).y.mul(screenSize.y).mul(a.w.max(1e-4))))
+  // Up on the screen, seen from the turned quad.
+  const up = varying(vec2(sin(c.z), cos(c.z)))
+  const seed = c.w
+  // Five random cuts make a shard. Each is linear across the quad, so the corners do the trigonometry.
   const corner = positionGeometry.xy.mul(2)
   const cut = (i: number) => {
     const angle = seed.mul(97.3 + i * 31).sin().mul(0.55).add(i * TAU / 5)
@@ -132,34 +120,55 @@ function createMaterial(buffer: THREE.InterleavedBuffer): THREE.SpriteNodeMateri
   const cuts = varying(vec4(cut(0), cut(1), cut(2), cut(3)))
   const ridge = seed.mul(40)
   const last = varying(vec2(cut(4), corner.dot(vec2(cos(ridge), sin(ridge))).add(seed.mul(77).sin().mul(0.2)).mul(sin(ridge.add(c.z)).sign())))
-  const shard = cuts.x.min(cuts.y).min(cuts.z).min(cuts.w).min(last.x)
 
-  const drop = tail.mul(sqrt(p.x.oneMinus())).mul(0.7).sub(p.y.abs())
+  // One branch per shape, so a pixel only pays for its own. That rules out fwidth, hence the pixel size from above.
+  material.outputNode = Fn(() => {
+    const p = uv().mul(2).sub(1).toVar()
+    const age = c.x.toVar(), shape = c.y.toVar(), size = pixel.toVar()
+    const sharp = (field: THREE.Node<'float'>, slope = 1) => field.div(size.mul(slope)).add(0.5).clamp()
+    const noise = (at: THREE.Node<'vec2'>) => texture(noiseMap, at.add(vec2(seed, seed.mul(7.31)))).level(float(0))
+    const rgb = vec3(0).toVar(), shown = float(0).toVar()
+    const tail = p.x.add(1).mul(0.5)
 
-  const field = select(isSmoke, smoke, select(isFlame, flame, select(isShard, shard, select(isDrop, drop, select(shape.equal(STAR), star, spark))))).toVar()
-  const shown = edge(field)
-
-  const mid = b.rgb
-  const hot = hotter(mid), deep = deeper(mid)
-
-  // Spark and star: bright core in a coloured edge. Flame: three bands that cool with age.
-  const heat = field.sub(age.mul(select(isFlame, float(0.28), float(0))))
-  const fire = mix(mix(deep, mid, edge(heat.sub(select(isFlame, float(0.1), float(-1))))), hot, edge(heat.sub(select(isFlame, float(0.27), float(0.16)))))
-
-  // Lit from above in screen space, whatever way the puff has turned.
-  const up = p.dot(vec2(sin(c.z), cos(c.z)))
-  const lit = edge(up.mul(0.5).add(n.r.mul(0.95)).sub(r.mul(0.25)).sub(0.5))
-  // Young puffs are still burning along their torn undersides.
-  const embers = edge(smoothstep(0.55, 0.1, age).mul(n.g.mul(0.5).sub(up.mul(0.22))).sub(0.03).sub(field)).mul(d.y.add(d.z).add(d.w).mul(1000).min(1))
-  const ash = mix(mix(mid.mul(0.36), mid, lit), d.yzw, embers)
-
-  const rock = mix(mid.mul(0.1), mix(mid.mul(0.4), mid, edge(last.y)), edge(field.sub(0.09)))
-
-  const gleam = p.sub(vec2(0.3, 0)).sub(vec2(sin(c.z), cos(c.z)).mul(0.17)).mul(vec2(1, 1.7)).length()
-  const water = mix(mix(mid.mul(0.4), mid, edge(field.sub(0.1))), hot, edge(float(0.17).sub(gleam)))
-
-  const rgb = select(isSmoke, ash, select(isShard, rock, select(isDrop, water, fire)))
-  material.outputNode = vec4(rgb.mul(shown), shown.mul(b.a))
+    If(shape.lessThan(SPARK + 0.5), () => {
+      const field = tail.mul(0.85).min(p.x.oneMinus().mul(2.5)).sub(p.y.abs()).toVar()
+      rgb.assign(mix(mid, hot, sharp(field.sub(0.16))))
+      shown.assign(sharp(field))
+    }).ElseIf(shape.lessThan(STAR + 0.5), () => {
+      const field = float(1).sub(sqrt(p.x.abs())).sub(sqrt(p.y.abs())).toVar()
+      rgb.assign(mix(mid, hot, sharp(field.sub(0.16), 2)))
+      shown.assign(sharp(field, 2))
+    }).ElseIf(shape.lessThan(FLAME + 0.5), () => {
+      // A curling teardrop, round at the left and pointed at the right. Its noise streams towards the tip.
+      const n = noise(vec2(p.x.mul(0.16).sub(age.mul(0.5)), p.y.mul(0.13))).g
+      const curl = p.y.add(sin(p.x.mul(3).sub(age.mul(8)).add(seed.mul(40))).mul(0.2).mul(tail))
+      const field = sqrt(tail).mul(p.x.oneMinus()).mul(0.72).sub(curl.abs()).sub(n.sub(0.25).mul(0.5)).sub(age.mul(age).mul(0.75)).toVar()
+      const heat = field.sub(age.mul(0.28))
+      rgb.assign(mix(mix(deep, mid, sharp(heat.sub(0.1))), hot, sharp(heat.sub(0.27))))
+      shown.assign(sharp(field))
+    }).ElseIf(shape.lessThan(SMOKE + 0.5), () => {
+      // Its noise stays put, so a puff keeps its billows while it erodes. Lit from above, whatever way it has turned.
+      const n = noise(p.mul(0.21)).toVar()
+      const r = p.length()
+      const field = float(0.62).sub(r).add(n.r.sub(0.45).mul(0.6)).sub(smoothstep(0.25, 1, age).mul(n.g.mul(1.5).add(0.25))).toVar()
+      const height = p.dot(up)
+      const lit = sharp(height.mul(0.5).add(n.r.mul(0.95)).sub(r.mul(0.25)).sub(0.5))
+      // Young puffs are still burning along their torn undersides.
+      const embers = sharp(smoothstep(0.55, 0.1, age).mul(n.g.mul(0.5).sub(height.mul(0.22))).sub(0.03).sub(field)).mul(d.y.add(d.z).add(d.w).mul(1000).min(1))
+      rgb.assign(mix(mix(mid.mul(0.36), mid, lit), d.yzw, embers))
+      shown.assign(sharp(field))
+    }).ElseIf(shape.lessThan(SHARD + 0.5), () => {
+      const field = cuts.x.min(cuts.y).min(cuts.z).min(cuts.w).min(last.x).toVar()
+      rgb.assign(mix(mid.mul(0.1), mix(mid.mul(0.4), mid, sharp(last.y)), sharp(field.sub(0.09))))
+      shown.assign(sharp(field))
+    }).Else(() => {
+      const field = tail.mul(sqrt(p.x.oneMinus())).mul(0.7).sub(p.y.abs()).toVar()
+      const gleam = p.sub(vec2(0.3, 0)).sub(up.mul(0.17)).mul(vec2(1, 1.7)).length()
+      rgb.assign(mix(mix(mid.mul(0.4), mid, sharp(field.sub(0.1))), hot, sharp(float(0.17).sub(gleam))))
+      shown.assign(sharp(field))
+    })
+    return vec4(rgb.mul(shown), shown.mul(b.a))
+  })()
   return material
 }
 
@@ -167,6 +176,8 @@ export interface Particles {
   object: THREE.Sprite
   /** Sizes and lives vary by about a third around the style. focus is followed live. Does nothing when the pool is full. */
   emit(style: Style, x: number, y: number, z: number, vx: number, vy: number, vz: number, scale?: number, delay?: number, focus?: THREE.Vector3): void
+  /** 0-1. Weak devices get a share of the particles. */
+  density: number
   update(camera: THREE.Camera): void
 }
 
@@ -179,12 +190,17 @@ export function createParticles(): Particles {
   object.renderOrder = 10
   object.count = 2
   const targets: (THREE.Vector3 | undefined)[] = new Array(MAX)
+  // Only the living are sent to the graphics card. three empties the list after every upload, so the one entry is put back.
+  const range = { start: 0, count: 0 }
   let live = 0
+  // Drawn for a few frames even when empty, so the shader is ready before the first spell.
+  let warming = 4
 
-  return {
+  const particles: Particles = {
     object,
+    density: 1,
     emit(style, x, y, z, vx, vy, vz, scale = 1, delay = 0, focus) {
-      if (live === MAX) return
+      if (live === MAX || (particles.density < 1 && Math.random() > particles.density)) return
       const g = live * STRIDE, s = live * SIM
       targets[live++] = focus
       const vary = 0.7 + Math.random() * 0.6
@@ -250,7 +266,14 @@ export function createParticles(): Particles {
       // Never below 2: the renderer treats a single instance as a different object and would rebuild its shader.
       object.count = Math.max(2, live)
       for (let i = live; i < 2; i++) gpu[i * STRIDE + 3] = 0
-      if (before) buffer.needsUpdate = true
+      object.visible = live > 0 || warming > 0
+      if (warming > 0) warming--
+      if (!before) return
+      range.count = object.count * STRIDE
+      buffer.updateRanges.length = 0
+      buffer.updateRanges.push(range)
+      buffer.needsUpdate = true
     },
   }
+  return particles
 }

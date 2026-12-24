@@ -1,26 +1,79 @@
 export const ELEMENTS = ['fire', 'water', 'earth', 'air'] as const
 export type Element = (typeof ELEMENTS)[number]
 
-/** Ward blocks Strike, Strike interrupts Hex, Hex slips through Ward. */
+/** Guard stops Strikes, Strikes interrupt Hexes, Hexes slip past guards and wards. */
 export type SpellType = 'strike' | 'ward' | 'hex'
-export type Extra = 'burn' | 'heal' | 'jinx' | 'drain' | 'reflect'
+/** quick: a short rune for pressure and interrupting. grand: slow, breaks a held guard, and can be interrupted. */
+export type Weight = 'quick' | 'normal' | 'grand'
+export type Extra = 'burn' | 'heal' | 'jinx' | 'drain' | 'reflect' | 'seal'
+/** Strikes in the air collide when they meet. Spells from the sky or along the floor don't. */
+export type Lane = 'air' | 'sky' | 'floor' | 'self'
 
-/** weave is always listed in ELEMENTS order. */
-export type Spell = { id: string; name: string; weave: Element[]; type: SpellType; power: number; extra: Extra | null }
+export type Spell = {
+  id: string
+  name: string
+  weave: Element[]
+  type: SpellType
+  weight: Weight
+  power: number
+  extra: Extra | null
+  mana: number
+  /** Ticks the finished rune hangs in the air before the spell leaves. This is what a rival reads. */
+  windup: number
+  /** Ticks from leaving the hand to landing. For wards: how long they stand. */
+  flight: number
+  /** Ticks before the same page can be cast again. */
+  rest: number
+  lane: Lane
+  /** How many missiles it throws. */
+  count: number
+  text: string
+}
 
+/** The fight advances in ticks, 60 a second. */
+export const RATE = 60
+
+const spell = (
+  name: string, weave: Element[], type: SpellType, weight: Weight,
+  power: number, mana: number, [windup, flight, rest]: [number, number, number],
+  extra: Extra | null, text: string, lane: Lane = type === 'strike' ? 'air' : type === 'hex' ? 'floor' : 'self', count = 1,
+): Spell => ({
+  id: name.toLowerCase().replaceAll(' ', '-'), name, weave, type, weight, power, extra, mana,
+  windup: Math.round(windup * RATE), flight: Math.round(flight * RATE), rest: Math.round(rest * RATE), lane, count, text,
+})
+
+/** Times are in seconds here: windup, flight, rest. */
 export const SPELLS: Spell[] = [
-  { id: 'fireball', name: 'Fireball', weave: ['fire', 'fire'], type: 'strike', power: 16, extra: 'burn' },
-  { id: 'stone-wall', name: 'Stone Wall', weave: ['earth', 'earth'], type: 'ward', power: 16, extra: 'reflect' },
-  { id: 'healing-tide', name: 'Healing Tide', weave: ['water', 'water'], type: 'ward', power: 16, extra: 'heal' },
-  { id: 'whirlwind', name: 'Whirlwind', weave: ['air', 'air'], type: 'hex', power: 16, extra: 'drain' },
-  { id: 'firestorm', name: 'Firestorm', weave: ['fire', 'air'], type: 'strike', power: 24, extra: null },
-  { id: 'ice-lance', name: 'Ice Lance', weave: ['water', 'air'], type: 'strike', power: 20, extra: 'jinx' },
-  { id: 'sandblast', name: 'Sandblast', weave: ['earth', 'air'], type: 'strike', power: 20, extra: 'drain' },
-  { id: 'magma-shell', name: 'Magma Shell', weave: ['fire', 'earth'], type: 'ward', power: 20, extra: 'burn' },
-  { id: 'steam-veil', name: 'Steam Veil', weave: ['fire', 'water'], type: 'hex', power: 20, extra: 'burn' },
-  { id: 'quagmire', name: 'Quagmire', weave: ['water', 'earth'], type: 'hex', power: 20, extra: 'jinx' },
-  { id: 'meteor', name: 'Meteor', weave: ['fire', 'earth', 'air'], type: 'strike', power: 34, extra: null },
-  { id: 'thunderhead', name: 'Thunderhead', weave: ['fire', 'water', 'air'], type: 'strike', power: 34, extra: null },
-  { id: 'maelstrom', name: 'Maelstrom', weave: ['water', 'earth', 'air'], type: 'hex', power: 34, extra: null },
-  { id: 'obsidian-aegis', name: 'Obsidian Aegis', weave: ['fire', 'water', 'earth'], type: 'ward', power: 34, extra: null },
+  spell('Ember', ['fire'], 'strike', 'quick', 5, 9, [0.25, 0.6, 1], null, 'A quick spark. Good for breaking a hex.'),
+  spell('Frost Shard', ['water'], 'strike', 'quick', 4, 9, [0.2, 0.45, 1], null, 'The fastest strike of all.'),
+  spell('Stone Shot', ['earth'], 'strike', 'quick', 7, 12, [0.35, 0.75, 1.4], null, 'Slower and heavier than an ember.'),
+  spell('Gust Blade', ['air'], 'strike', 'quick', 4, 10, [0.25, 0.55, 1.4], 'drain', 'Cuts away a little mana.'),
+
+  spell('Fireball', ['fire', 'fire'], 'strike', 'normal', 11, 20, [0.5, 0.8, 2.5], 'burn', 'Sets the target alight.'),
+  spell('Ice Lance', ['water', 'air'], 'strike', 'normal', 11, 21, [0.65, 0.5, 3], 'jinx', 'Slow to form, then very fast. Weakens the target.'),
+  spell('Sandblast', ['earth', 'air'], 'strike', 'normal', 10, 20, [0.5, 0.8, 3], 'drain', 'Scours away mana.'),
+  spell('Ember Volley', ['fire'], 'strike', 'normal', 5, 22, [0.5, 0.7, 3.5], null, 'Three sparks in a row, each one to be blocked.', 'air', 3),
+  spell('Wisp', ['fire', 'water'], 'strike', 'normal', 13, 20, [0.5, 2.6, 4], null, 'Drifts slowly. Send something fast to land with it.'),
+  spell('Firestorm', ['fire', 'air'], 'strike', 'normal', 15, 27, [0.8, 0.95, 4], null, 'Raw power, plainly announced.'),
+
+  spell('Stone Wall', ['earth', 'earth'], 'ward', 'normal', 12, 20, [0.2, 4, 5], 'reflect', 'Throws the first strike back.'),
+  spell('Healing Tide', ['water', 'water'], 'ward', 'normal', 7, 26, [0.35, 4, 7], 'heal', 'Heals you, and shields a little.'),
+  spell('Magma Shell', ['fire', 'earth'], 'ward', 'normal', 15, 22, [0.25, 4.5, 5], 'burn', 'Whoever strikes it catches fire.'),
+  spell('Obsidian Aegis', ['fire', 'water', 'earth'], 'ward', 'grand', 32, 38, [0.6, 6, 10], 'seal', 'The only ward that also stops hexes.'),
+
+  spell('Whirlwind', ['air', 'air'], 'hex', 'normal', 7, 22, [0.9, 0.8, 4], 'drain', 'Slips past guards and carries off mana.'),
+  spell('Steam Veil', ['fire', 'water'], 'hex', 'normal', 7, 22, [0.95, 0.85, 4], 'burn', 'Slips past guards and scalds.'),
+  spell('Quagmire', ['water', 'earth'], 'hex', 'normal', 7, 22, [0.9, 0.9, 4], 'jinx', 'Slips past guards and weakens.'),
+
+  spell('Meteor', ['fire', 'earth', 'air'], 'strike', 'grand', 28, 45, [1.5, 1, 8], 'burn', 'Falls from the sky. Breaks a held guard.', 'sky'),
+  spell('Thunderhead', ['fire', 'water', 'air'], 'strike', 'grand', 25, 45, [1.7, 0.6, 8], 'jinx', 'A long build, then no time at all. Breaks a held guard.', 'sky'),
+  spell('Maelstrom', ['water', 'earth', 'air'], 'hex', 'grand', 20, 45, [1.6, 1.1, 9], 'drain', 'A whirlpool that swallows guard and mage alike.'),
 ]
+
+const BY_ID = new Map(SPELLS.map((s) => [s.id, s]))
+
+export function spellOf(id: string): Spell {
+  const found = BY_ID.get(id)
+  if (!found) throw new Error(`Unknown spell ${id}`)
+  return found
+}

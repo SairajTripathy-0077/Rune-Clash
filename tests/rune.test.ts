@@ -1,62 +1,90 @@
 import { expect, test } from 'vitest'
-import { GLYPHS, pathLength, scoreRune, type Point } from '../src/rules/rune.ts'
-import { ELEMENTS } from '../src/rules/spells.ts'
+import { GLYPHS, pathLength, recognise, type Point } from '../src/rules/rune.ts'
+import { SPELLS } from '../src/rules/spells.ts'
 
-const FIRE = GLYPHS.fire
-const score = (stroke: Point[], glyph = FIRE) => scoreRune([glyph], [stroke])
+const ids = SPELLS.map((s) => s.id)
 
-/** A traced copy by a real hand: the shape drifts, swells, wanders off slowly and jitters. */
-function byHand(glyph: Point[], care: number, seed: number): Point[] {
-  const about = (salt: number) => Math.sin(seed * 12.9 + salt * 78.2) * care
-  const total = pathLength(glyph)
-  let far = 0
-  return glyph.map((p, i) => {
-    if (i) far += pathLength([glyph[i - 1], p])
-    const turn = (far / total) * Math.PI * 2
-    const wander = (salt: number) => about(salt) * 26 * Math.sin(turn + seed + salt) + about(salt + 1) * 18 * Math.sin(turn * 3 + seed * 2 + salt)
-    return {
-      x: Math.round(500 + (p.x - 500) * (1 + about(1) * 0.06) + about(2) * 28 + wander(5) + Math.sin(i * 2.1) * 4),
-      y: Math.round(500 + (p.y - 500) * (1 + about(3) * 0.06) + about(4) * 28 + wander(7) + Math.cos(i * 1.7) * 4),
+let seed = 5
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+const spread = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(Math.PI * 2 * random())
+
+/** A stroke by a real hand: tilted, stretched, wandering, trembling, cutting corners, over- or undershooting, at an uneven speed and any size. */
+function byHand(glyph: Point[], haste: number): Point[] {
+  const path = random() < 0.3 ? [...glyph].reverse() : glyph
+  const reach = [0]
+  for (let i = 1; i < path.length; i++) reach.push(reach[i - 1] + pathLength([path[i - 1], path[i]]))
+  const total = reach[reach.length - 1]
+  const on = (d: number): Point => {
+    const i = Math.max(1, Math.min(path.length - 1, reach.findIndex((r) => r >= Math.min(total, d))))
+    const t = (d - reach[i - 1]) / (reach[i] - reach[i - 1])
+    const f = i === 1 || i === path.length - 1 ? t : Math.min(1, t)
+    return { x: path[i - 1].x + (path[i].x - path[i - 1].x) * f, y: path[i - 1].y + (path[i].y - path[i - 1].y) * f }
+  }
+  const cut = 8 + 35 * haste * random()
+  const size = 0.12 + random() * 0.6, tilt = spread() * 0.1 * haste, wide = Math.exp(spread() * 0.11 * haste)
+  const waves = [0.7, 1.3, 2.1, 3.2].map((f) => ({ f: (f * Math.max(2, total / 500)) / 3, x: (spread() * 30 * haste) / Math.sqrt(f), y: (spread() * 30 * haste) / Math.sqrt(f), at: random() * 7 }))
+  const end = total * (1 + spread() * 0.025 * haste), pace = random() * 7, points = 25 + random() * 70
+  const out: Point[] = []
+  for (let d = total * spread() * 0.02 * haste; d < end; d += (total / points) * (1 + 0.7 * Math.sin((d / total) * 9 + pace))) {
+    const near = [-1, -0.5, 0, 0.5, 1].map((k) => on(Math.max(Math.min(0, d), Math.min(Math.max(total, d), d + k * cut))))
+    let x = near.reduce((sum, p) => sum + p.x / 5, -500), y = near.reduce((sum, p) => sum + p.y / 5, -500)
+    for (const w of waves) {
+      x += w.x * Math.sin((d / total) * Math.PI * 2 * w.f + w.at)
+      y += w.y * Math.sin((d / total) * Math.PI * 2 * w.f + w.at * 2)
     }
-  })
+    x *= wide
+    y /= wide
+    out.push({ x: Math.round((x * Math.cos(tilt) - y * Math.sin(tilt)) * size + 700 + spread() * 1.2), y: Math.round((x * Math.sin(tilt) + y * Math.cos(tilt)) * size + 400 + spread() * 1.2) })
+  }
+  return out
 }
-const tries = Array.from({ length: 60 }, (_, seed) => seed)
-const share = (care: number, tier: string, glyph: Point[]) => tries.filter((seed) => score(byHand(glyph, care, seed), glyph).tier === tier).length / tries.length
 
-test.each(ELEMENTS)('%s: a clean trace is perfect, in either direction', (element) => {
-  const glyph = GLYPHS[element]
-  expect(score(glyph, glyph)).toEqual({ accuracy: 100, tier: 'perfect' })
-  expect(score([...glyph].reverse(), glyph).tier).toBe('perfect')
+test('every spell has a rune', () => expect(Object.keys(GLYPHS).sort()).toEqual([...ids].sort()))
+
+test.each(ids)('%s: a clean rune is perfect, from either end, at any size and place', (id) => {
+  const page = ids.indexOf(id)
+  for (const glyph of [GLYPHS[id], [...GLYPHS[id]].reverse(), GLYPHS[id].map((p) => ({ x: p.x * 0.07 + 900, y: p.y * 0.07 - 40 }))])
+    expect(recognise(glyph, ids)).toMatchObject({ page, tier: 'perfect' })
 })
 
-test.each(ELEMENTS)('%s: careful hands reach perfect, hurried ones stay steady', (element) => {
-  const glyph = GLYPHS[element]
-  expect(share(1, 'perfect', glyph)).toBeGreaterThan(0.8)
-  expect(share(2.4, 'perfect', glyph)).toBeLessThan(0.5)
-  expect(share(2.4, 'fizzle', glyph)).toBeLessThan(0.1)
+// All twenty pages at once is harder than any book of six.
+test.each(ids)('%s: practised hands are recognised, and sometimes perfect', (id) => {
+  const got = Array.from({ length: 300 }, () => recognise(byHand(GLYPHS[id], 1), ids))
+  const share = (is: (r: (typeof got)[number]) => boolean) => got.filter(is).length / got.length
+  expect(share((r) => r !== null && ids[r.page] === id)).toBeGreaterThan(0.97)
+  expect(share((r) => r !== null && ids[r.page] !== id)).toBeLessThan(0.01)
+  const perfect = share((r) => r?.tier === 'perfect')
+  expect(perfect).toBeGreaterThan(0.01)
+  expect(perfect).toBeLessThan(0.45)
+  expect(share((r) => r?.tier === 'fizzle')).toBeLessThan(0.05)
 })
 
-test.each(ELEMENTS.flatMap((a) => ELEMENTS.filter((b) => b !== a).map((b) => [a, b] as const)))('a decent %s traced for %s fizzles', (drawn, asked) => {
-  for (const seed of tries) expect(score(byHand(GLYPHS[drawn], 0.8, seed), GLYPHS[asked]).tier).toBe('fizzle')
+test('hurried hands are rarely taken for another page of their own book', () => {
+  let wrong = 0, right = 0
+  const tries = 1500
+  for (let i = 0; i < tries; i++) {
+    const book = [...ids].map((id) => ({ id, at: random() })).sort((a, b) => a.at - b.at).slice(0, 6).map((p) => p.id)
+    const page = Math.floor(random() * 6)
+    const got = recognise(byHand(GLYPHS[book[page]], 1.5), book)
+    if (got?.page === page) right++
+    else if (got) wrong++
+  }
+  expect(right / tries).toBeGreaterThan(0.97)
+  expect(wrong / tries).toBeLessThan(0.01)
 })
 
-test.each(ELEMENTS)('%s: nothing, a dot, half a rune, a straight line and a scribble all fizzle', (element) => {
-  const glyph = GLYPHS[element]
-  const scribble = Array.from({ length: 60 }, (_, i) => ({ x: i % 2 ? 900 : 100, y: 100 + i * 13 }))
-  expect(score([], glyph).tier).toBe('fizzle')
-  expect(score([{ x: 470, y: 90 }], glyph).tier).toBe('fizzle')
-  expect(score(glyph.slice(0, glyph.length / 2), glyph).tier).toBe('fizzle')
-  expect(score([{ x: 0, y: 500 }, { x: 1000, y: 500 }], glyph).tier).toBe('fizzle')
-  expect(score(scribble, glyph).tier).toBe('fizzle')
+test('taps, scribbles and an empty book match nothing', () => {
+  expect(recognise([], ids)).toBeNull()
+  expect(recognise([{ x: 5, y: 5 }, { x: 5, y: 5 }, { x: 5, y: 5 }], ids)).toBeNull()
+  expect(recognise(Array.from({ length: 80 }, (_, i) => ({ x: i % 2 ? 900 : 100, y: 100 + i * 9 })), ids)).toBeNull()
+  expect(recognise(Array.from({ length: 200 }, (_, i) => ({ x: 500 + 300 * Math.sin(i * 0.9), y: 500 + 300 * Math.cos(i * 1.31) })), ids)).toBeNull()
+  expect(recognise(GLYPHS.ember, [])).toBeNull()
 })
 
-test('drawing speed does not change the score', () => {
-  const slow = FIRE.flatMap((p, i) => (i ? [{ x: (p.x + FIRE[i - 1].x) / 2, y: (p.y + FIRE[i - 1].y) / 2 }, p] : [p]))
-  expect(score(slow).accuracy).toBeGreaterThanOrEqual(99)
-})
-
-test('a two-stroke rune averages its strokes, and a missing stroke costs you', () => {
-  const weave = [GLYPHS.fire, GLYPHS.water]
-  expect(scoreRune(weave, weave).tier).toBe('perfect')
-  expect(scoreRune(weave, [GLYPHS.fire]).accuracy).toBe(50)
+test('a sign turned on its side is not that sign', () => {
+  // A star, a spiral and a dome look much the same from every side.
+  for (const id of ids.filter((id) => !['meteor', 'maelstrom', 'magma-shell'].includes(id))) {
+    const got = recognise(GLYPHS[id].map((p) => ({ x: p.y, y: 1000 - p.x })), [id])
+    expect(got?.tier ?? 'fizzle').toBe('fizzle')
+  }
 })

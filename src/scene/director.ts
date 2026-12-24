@@ -1,148 +1,193 @@
-// Plays one resolved turn on stage. The rules have already decided everything: this only shows it.
-import { MathUtils, Object3D, Vector3 } from 'three/webgpu'
-import type { DuelEvent, Side } from '../rules/duel.ts'
-import type { Element } from '../rules/spells.ts'
-import type { Charge, Cue, Hud, Mage, ScreenPoint, Sound, Stage, Vfx } from '../types.ts'
-import { clock, hitStop, tween, wait } from './clock.ts'
-import { FLIGHT } from './vfx.ts'
-
-const SIDES = [0, 1] as const
-const other = (side: Side): Side => (side === 0 ? 1 : 0)
-
-export type Charges = [Charge | null, Charge | null]
+// Shows a fight on stage. The rules have already decided everything: this only turns their events into light and sound.
+import { MathUtils, Vector3, type Object3D } from 'three/webgpu'
+import { FULL, other, type Fight, type FightEvent, type Side } from '../rules/fight.ts'
+import { RATE, spellOf } from '../rules/spells.ts'
+import type { Bolt, Charge, Guard, Hud, Mage, ScreenPoint, Sound, Stage, Vfx, Ward } from '../types.ts'
+import { clock, damp, hitStop, tween } from './clock.ts'
 
 export function createDirector({ stage, vfx, hud, sound, mages }: { stage: Stage; vfx: Vfx; hud: Hud; sound: Sound; mages: [Mage, Mage] }) {
-  const middle = new Object3D()
-  middle.position.y = 1.5
-  stage.scene.add(middle)
-
+  const charges = mages.map(vfx.charge) as [Charge, Charge]
+  const guards = mages.map(vfx.guard) as [Guard, Guard]
+  const wards: [Ward | null, Ward | null] = [null, null]
+  const bolts = new Map<number, Bolt>()
+  /** Seconds until each mage falls back to the resting pose. */
+  const busy: [number, number] = [0, 0]
+  const gathered: [number, number] = [0, 0]
+  const point = (): ScreenPoint => ({ x: 0, y: 0 })
+  const chests = [point(), point()], heads: [ScreenPoint, ScreenPoint] = [point(), point()]
   const spot = new Vector3()
-  function onScreen(mage: Mage): ScreenPoint {
-    mage.chest.getWorldPosition(spot).project(stage.camera)
-    const keep = (v: number, size: number) => MathUtils.clamp((v * 0.5 + 0.5) * size, size * 0.12, size * 0.88)
-    return { x: keep(spot.x, innerWidth), y: keep(-spot.y, innerHeight) }
+
+  function onScreen(at: Object3D, up: number, out: ScreenPoint): ScreenPoint {
+    at.getWorldPosition(spot)
+    spot.y += up
+    spot.project(stage.camera)
+    out.x = MathUtils.clamp(spot.x * 0.5 + 0.5, 0.08, 0.92) * innerWidth
+    out.y = MathUtils.clamp(0.5 - spot.y * 0.5, 0.08, 0.92) * innerHeight
+    return out
   }
 
-  async function slowMotion(seconds: number): Promise<void> {
-    clock.scale = 0.25
-    await tween(seconds, () => {}, true)
-    clock.scale = 1
+  function pose(side: Side, name: Parameters<Mage['pose']>[0], seconds: number): void {
+    mages[side].pose(name)
+    busy[side] = seconds
   }
 
-  function show(event: DuelEvent): void {
-    if (!('side' in event)) return
-    const mage = mages[event.side]
-    const cue = (kind: Cue, element?: Element) => {
-      vfx.cue(kind, mage, element)
-      sound.cue(kind)
-    }
-    hud.play(event, onScreen(mage))
-    if (event.type === 'heal') cue('heal')
-    else if (event.type === 'status') cue(event.status)
-    else if (event.type === 'drain') cue('drain', event.element)
-    else {
-      if (event.source === 'burn' || event.source === 'crumble') cue(event.source)
-      sound.hurt(event.amount)
-      stage.shake(Math.min(0.9, event.amount / 30))
-      hitStop(Math.min(0.14, 0.03 + event.amount * 0.004))
-      mage.pose(event.health === 0 ? 'defeat' : 'hit')
-      if (event.health === 0) void slowMotion(0.8)
-    }
+  function burst(id: number): void {
+    bolts.get(id)?.burst()
+    bolts.delete(id)
   }
 
-  return async function play(events: DuelEvent[], charges: Charges): Promise<void> {
-    const [reveal, clash, ...rest] = events
-    if (reveal.type !== 'reveal' || clash.type !== 'clash') throw new Error('A turn starts with its reveal and clash')
-    const { casts } = reveal
-    const { worked } = clash
+  function endWard(side: Side, broken: boolean): void {
+    wards[side]?.end(broken)
+    wards[side] = null
+  }
 
-    const hits = rest.filter((e) => e.type === 'damage' && (e.source === 'spell' || e.source === 'reflect'))
-    const alone = hits.every((e) => 'side' in e && 'side' in hits[0] && e.side === hits[0].side)
-    const pending = (side: Side, source: 'spell' | 'reflect') => rest.findIndex((e) => e.type === 'damage' && e.side === side && e.source === source)
-    const land = (side: Side, source: 'spell' | 'reflect') => {
-      const at = pending(side, source)
-      if (at < 0) return
-      if (alone) stage.shot(side === 0 ? 'hurt' : 'impact')
-      show(rest.splice(at, 1)[0])
+  function show(event: FightEvent, fight: Fight): void {
+    if (event.type === 'outcome') return
+    if (event.type === 'clash') {
+      for (const id of event.shots) if (id !== event.winner) burst(id)
+      sound.clash()
+      stage.shake(0.25)
+      hud.play(event, { x: innerWidth / 2, y: innerHeight * 0.4 })
+      return
     }
+    const { side } = event, mage = mages[side], foe = mages[other(side)]
+    const seconds = (shot: { from: number; lands: number }) => (shot.lands - shot.from) / RATE
+    /** Thrown back. The rules have already put the returning shot in the air. */
+    const turn = (id: number) => {
+      const back = fight.shots.find((s) => s.id === id && s.side === side)
+      if (back) bolts.get(id)?.turn(foe.chest, seconds(back))
+      else burst(id)
+    }
+    /** A wall can throw part of a strike back while the rest lands: then the bolt is still in the air. */
+    const landed = (id: number) => { if (!fight.shots.some((s) => s.id === id)) burst(id) }
 
-    stage.shot('clash')
-    const theirs = casts[1]
-    if (theirs) charges[1]?.reveal(theirs.spell.weave)
-    hud.reveal(casts)
-    await wait(1.5)
-
-    const wards = SIDES.map((side) => {
-      const cast = casts[side], charge = charges[side]
-      if (cast?.spell.type !== 'ward' || !charge) return null
-      mages[side].pose('ward')
-      sound.launch(cast.spell, cast.tier)
-      return vfx.ward(charge, cast.spell, mages[side], cast.tier)
-    })
-    if (wards.some(Boolean)) await wait(0.5)
-
-    async function release(side: Side): Promise<void> {
-      const cast = casts[side], charge = charges[side], foe = other(side)
-      if (!cast || !charge || cast.spell.type === 'ward') return
-      const { spell, tier } = cast
-      const facing = casts[foe]?.spell
-      // The strike that breaks this hex ends it on contact.
-      if (spell.type === 'hex' && facing?.type === 'strike') return
-
-      const meet = spell.type === 'strike' && facing?.type === 'strike'
-      if (meet) await wait(Math.max(0, FLIGHT[facing.id] - FLIGHT[spell.id])) // so that both arrive together
-      mages[side].pose('strike')
-      sound.launch(spell, tier)
-
-      if (meet) return vfx.strike(charge, spell, middle, tier)
-      const ward = wards[foe]
-      if (spell.type === 'hex') {
-        if (ward) void wait(0.5).then(() => ward.slipped())
-        await vfx.hex(charge, spell, mages[foe], tier)
-      } else if (ward) {
-        await vfx.strike(charge, spell, ward.face, tier)
-        const broken = worked[side]
-        ward.struck(broken)
-        sound.blocked(broken)
-        stage.shake(0.45)
-        hitStop(0.09)
-        const bounce = pending(side, 'reflect') < 0 ? null : vfx.strike(ward.face, spell, mages[side].chest, 'fizzle').then(() => land(side, 'reflect'))
-        if (broken) await vfx.strike(ward.face, spell, mages[foe].chest, tier)
-        await bounce
-        if (!broken) return
-      } else {
-        await vfx.strike(charge, spell, mages[foe].chest, tier)
-        charges[foe]?.cancel()
+    switch (event.type) {
+      case 'windup':
+        charges[side].windup(event.spell, event.ticks / RATE, event.surged)
+        pose(side, event.spell.type === 'ward' ? 'ward' : 'cast', event.ticks / RATE + 0.3)
+        if (side === 1) sound.warn(event.spell)
+        break
+      case 'drop':
+        charges[side].fail()
+        busy[side] = 0
+        break
+      case 'launch': {
+        const { shot, last } = event, spell = spellOf(shot.spell)
+        bolts.set(shot.id, vfx.launch(mage.hand, spell, foe.chest, shot.tier, seconds(shot)))
+        if (last) charges[side].release()
+        pose(side, 'strike', 0.45)
+        sound.launch(spell, shot.tier)
+        break
       }
-      sound.impact(spell, tier)
-      land(foe, 'spell')
-    }
-    await Promise.all(SIDES.map(release))
-
-    const [a, b] = casts
-    if (a?.spell.type === 'strike' && b?.spell.type === 'strike') {
-      sound.impact(a.spell, a.tier)
-      sound.impact(b.spell, b.tier)
-      stage.shake(0.7)
-      await slowMotion(0.5)
-      const winner = SIDES.find((side) => worked[side])
-      if (winner !== undefined) {
-        const { spell, tier } = casts[winner]!
-        await vfx.strike(middle, spell, mages[other(winner)].chest, tier)
-        sound.impact(spell, tier)
-        land(other(winner), 'spell')
+      case 'ward':
+        charges[side].release()
+        endWard(side, false)
+        wards[side] = vfx.ward(mage, event.spell, event.tier)
+        pose(side, 'ward', 0.6)
+        sound.launch(event.spell, event.tier)
+        break
+      case 'wardEnd':
+        endWard(side, event.broken)
+        if (event.broken) sound.blocked(true)
+        break
+      case 'guard':
+        guards[side][event.up ? 'raise' : 'lower']()
+        sound.guard(event.up)
+        if (event.up) pose(side, 'ward', Infinity)
+        else busy[side] = 0
+        break
+      case 'parry':
+        guards[side].parry()
+        turn(event.shot.id)
+        sound.parry(event.shot.rally)
+        stage.shake(0.3)
+        hitStop(0.08)
+        break
+      case 'guarded':
+        landed(event.shot.id)
+        guards[side].struck(fight.fighters[side].guard / FULL)
+        if (event.broken) guards[side].shatter()
+        sound.blocked(event.broken)
+        stage.shake(event.broken ? 0.6 : 0.2)
+        break
+      case 'absorb':
+        wards[side]?.struck()
+        if (event.back) turn(event.shot.id)
+        else landed(event.shot.id)
+        sound.blocked(false)
+        break
+      case 'hit': {
+        const { shot } = event
+        landed(shot.id)
+        sound.impact(spellOf(shot.spell), shot.tier)
+        break
       }
+      case 'damage':
+        sound.hurt(event.amount)
+        if (event.source === 'burn' || event.source === 'crumble') {
+          if (event.source === 'crumble') vfx.cue('crumble', mage)
+        } else if (event.source === 'spell') {
+          stage.shake(Math.min(0.8, 0.12 + event.amount / 40))
+          hitStop(Math.min(0.12, event.amount * 0.005))
+          if (event.health > 0 && fight.fighters[side].raised === null) pose(side, 'hit', 0.35)
+        }
+        break
+      case 'heal':
+      case 'drain':
+      case 'focus':
+        vfx.cue(event.type, mage)
+        sound.cue(event.type)
+        break
+      case 'status':
+        vfx.cue(event.status, mage)
+        sound.cue(event.status)
+        break
     }
+    hud.play(event, onScreen(mage.chest, 0.2, chests[side]))
+  }
 
-    await wait(1)
-    for (const ward of wards) ward?.drop()
-    stage.shot('clash')
-    for (const event of rest) {
-      if (event.type === 'outcome') continue
-      await wait(0.35)
-      show(event)
-      await wait(0.45)
-    }
-    await wait(0.4)
+  return {
+    /** Every tick, with what that tick brought. */
+    show(fight: Fight, events: FightEvent[]): void {
+      for (const event of events) show(event, fight)
+    },
+
+    /** Every frame, after the ticks. drawing: how far along the player's own rune is, 0-1. */
+    update(fight: Fight, drawing: number): void {
+      fight.fighters.forEach((f, i) => {
+        const side = i as Side
+        if (busy[side] > 0 && (busy[side] -= clock.dt) <= 0 && f.raised === null && !f.casting && f.health > 0) mages[side].pose('idle')
+        // The rival's hand only says that something is being drawn, never what or how far along.
+        const wanted = f.casting || !f.drawing ? 0 : side === 0 ? Math.max(0.15, drawing) : 0.6
+        gathered[side] = wanted ? gathered[side] + (wanted - gathered[side]) * damp(8) : 0
+        if (!f.casting) charges[side].gather(gathered[side])
+        vfx.afflict(mages[side], { burning: f.burn.left > 0, jinxed: fight.tick < f.jinxed, focused: f.focus >= FULL })
+      })
+      sound.charge(fight.fighters[0].casting ? 0.8 : gathered[0] * 0.7)
+      heads.forEach((head, side) => onScreen(mages[side].chest, 0.9, head))
+      hud.update(fight, heads)
+    },
+
+    /** The last blow, in slow motion. */
+    async finish(fight: Fight): Promise<void> {
+      fight.fighters.forEach((f, side) => { if (f.health === 0) mages[side].pose('defeat') })
+      busy.fill(0)
+      sound.charge(0)
+      clock.scale = 0.25
+      await tween(1.1, () => {}, true)
+      clock.scale = 1
+      this.clear()
+    },
+
+    clear(): void {
+      for (const id of [...bolts.keys()]) burst(id)
+      for (const side of [0, 1] as const) {
+        endWard(side, false)
+        guards[side].lower()
+        charges[side].gather(0)
+        gathered[side] = busy[side] = 0
+        vfx.afflict(mages[side], { burning: false, jinxed: false, focused: false })
+      }
+    },
   }
 }

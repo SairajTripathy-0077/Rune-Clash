@@ -1,108 +1,86 @@
-// HUD test page: a whole duel through the real rules. ?boot keeps the loading state, ?fatal shows the failure screen.
-import { newDuel, resolve, type Cast, type DuelState } from '../src/rules/duel.ts'
-import type { Tier } from '../src/rules/rune.ts'
-import { SPELLS } from '../src/rules/spells.ts'
+// HUD test page: the real rules against the real rival. sim.pose(name) freezes a chosen moment for a screenshot.
+import { IDLE, newFight, step, type Fight, type FightEvent, type Input } from '../src/rules/fight.ts'
+import { createRival } from '../src/rules/rival.ts'
 import { createHud, ready, showFatal } from '../src/ui/hud.ts'
+import type { ScreenPoint } from '../src/types.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 canvas.width = innerWidth
 canvas.height = innerHeight
 const g = canvas.getContext('2d')!
+const heads: [ScreenPoint, ScreenPoint] = [{ x: innerWidth * 0.3, y: innerHeight * 0.45 }, { x: innerWidth * 0.66, y: innerHeight * 0.42 }]
 const colors = ['#fff6d8', '#ff7a2e', '#54e0ff', '#e8b04a', '#ff4fa0']
-for (let i = 0; i < 90; i++) {
+for (let i = 0; i < 60; i++) {
   g.fillStyle = colors[i % 5]
   g.beginPath()
-  g.arc((i * 337) % innerWidth, (i * 191) % innerHeight, 6 + ((i * 53) % 40), 0, 7)
+  g.arc((i * 337) % innerWidth, (i * 191) % innerHeight, 5 + ((i * 53) % 30), 0, 7)
   g.fill()
+}
+for (const head of heads) {
+  g.fillStyle = '#4a2b6e'
+  g.fillRect(head.x - 30, head.y, 60, innerHeight * 0.3)
 }
 
 const hud = createHud(document.querySelector<HTMLElement>('#hud')!)
-const cast = (id: string, tier: Tier = 'steady'): Cast => ({ spell: SPELLS.find((s) => s.id === id)!, tier })
-const script: [Cast, Cast][] = [
-  [cast('fireball', 'perfect'), cast('stone-wall')],
-  [cast('whirlwind'), cast('healing-tide')],
-  [cast('ice-lance', 'perfect'), cast('sandblast')],
-  [cast('magma-shell'), cast('firestorm')],
-  [cast('quagmire', 'perfect'), cast('whirlwind')],
-  [cast('healing-tide'), cast('sandblast', 'fizzle')],
-  [cast('firestorm', 'perfect'), cast('steam-veil')],
-  [cast('quagmire'), null],
-  [cast('fireball'), cast('fireball', 'perfect')],
-  [cast('stone-wall'), cast('ice-lance')],
-  [cast('meteor', 'perfect'), cast('maelstrom')],
-]
-const at = () => {
-  const y = innerHeight * 0.55
-  return [{ x: innerWidth * 0.24, y }, { x: innerWidth * 0.76, y }]
+const books: [string[], string[]] = [['ember', 'fireball', 'ice-lance', 'stone-wall', 'whirlwind', 'meteor'], ['frost-shard', 'firestorm', 'quagmire', 'magma-shell', 'thunderhead', 'ember-volley']]
+let fight: Fight = newFight(books)
+let think = createRival({}, 7)
+const at = (e: FightEvent) => ('side' in e ? { x: heads[e.side].x, y: heads[e.side].y + 60 } : { x: innerWidth / 2, y: innerHeight * 0.4 })
+function tick(mine: Input, theirs: Input): void {
+  for (const e of step(fight, [mine, theirs])) hud.play(e, at(e))
 }
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-let state: DuelState = newDuel()
-const time = { left: 20, total: 20 }
-
-const legal = (s: DuelState, casts: [Cast, Cast]) =>
-  casts.map((c, i) => (c && c.spell.weave.some((e) => s.mages[i].spent.includes(e)) ? null : c)) as [Cast, Cast]
-
-/** Play one scripted turn. A cast that would need a spent element becomes no spell. */
-async function turn(): Promise<string> {
-  if (state.mages.some((m) => m.health <= 0)) return 'over'
-  const casts = legal(state, script[(state.turn - 1) % script.length])
-  const result = resolve(state, casts)
-  hud.countdown(null)
-  hud.say('')
-  hud.reveal(casts)
-  await sleep(1500)
-  for (const event of result.events.slice(2)) {
-    hud.play(event, at()[event.type === 'outcome' ? 0 : (event as { side: 0 | 1 }).side])
-    await sleep(100)
+let running = false
+function frame(): void {
+  if (running) {
+    const next = fight.fighters[0].ready.findIndex((t) => t <= fight.tick)
+    const soon = fight.shots.some((s) => s.side === 1 && s.lands - fight.tick < 8)
+    tick({ guard: soon, drawing: false, cast: fight.tick % 90 === 1 && next >= 0 ? { page: next, tier: 'perfect' } : null }, think(fight, 1))
+    hud.update(fight, heads)
   }
-  await sleep(300)
-  state = result.state
-  return JSON.stringify(result.events.slice(2))
+  requestAnimationFrame(frame)
 }
-function rest(): void {
-  hud.show(state)
-  hud.say('Choose two or three elements')
-  hud.countdown(time)
+
+/** A still moment: what the rival winds up (or 'veiled'), and a strike or hex this many ticks from landing. */
+function pose(winding: string, incoming = 'fireball', left = 40): void {
+  running = false
+  hud.close()
+  fight = newFight(books)
+  hud.open(['You', 'Morwen'])
+  hud.update(fight, heads)
+  fight.tick = 600
+  const [me, foe] = fight.fighters
+  Object.assign(me, { health: 64, mana: 1500, focus: 6000, guard: 2400, ready: [600, 600 + 40, 600 + 130, 0, 0, 0], jinxed: 900 })
+  Object.assign(foe, { health: 22, mana: 3000, focus: 2500, ready: [0, 700, 640, 0, 0, 0], burn: { left: 3, next: 700 }, drawing: winding === 'veiled' })
+  me.casting = { spell: 'ice-lance', tier: 'steady', surged: false, from: 590, until: 630, left: 1 }
+  if (winding && winding !== 'veiled') foe.casting = { spell: winding, tier: 'steady', surged: false, from: 570, until: 630, left: 1 }
+  fight.shots = incoming ? [{ id: 1, side: 1, spell: incoming, tier: 'steady', power: 10, from: 560, lands: 600 + left, rally: 0 }] : []
+  hud.update(fight, heads)
 }
-/** No two damage numbers may cover each other. */
-function overlaps(): number {
-  const boxes = [...document.querySelectorAll<HTMLElement>('.pop')].map((p) => p.getBoundingClientRect())
-  let n = 0
-  for (let i = 0; i < boxes.length; i++)
-    for (let j = i + 1; j < boxes.length; j++) {
-      const [a, b] = [boxes[i], boxes[j]]
-      if (a.left < b.right - 2 && a.right > b.left + 2 && a.top < b.bottom - 2 && a.bottom > b.top + 2) n++
-    }
-  return n
-}
+
 Object.assign(window, {
-  duel: {
-    hud, turn, rest, overlaps, time,
-    skip: async (n: number) => {
-      for (let i = 0; i < n && !state.mages.some((m) => m.health <= 0); i++) state = resolve(state, legal(state, script[(state.turn - 1) % script.length])).state
-      rest()
-      return state
+  sim: {
+    hud, heads, pose,
+    words() {
+      hud.play({ type: 'damage', side: 1, amount: 16, source: 'spell', health: 20 }, heads[1])
+      hud.play({ type: 'damage', side: 1, amount: 1, source: 'burn', health: 19 }, heads[1])
+      hud.play({ type: 'parry', side: 0, shot: { ...fight.shots[0], rally: 2 }, back: true }, heads[0])
+      hud.play({ type: 'drop', side: 1, reason: 'hit' }, heads[1])
+      hud.play({ type: 'windup', side: 0, spell: { id: 'ember' } as never, tier: 'perfect', surged: false, ticks: 1 }, heads[0])
     },
-    set: (turnNumber: number) => hud.show({ ...state, turn: turnNumber }),
-    burst: () => {
-      const p = at()[1]
-      const health = [80, 74, 70, 68]
-      health.forEach((h, i) => setTimeout(() => hud.play({ type: 'damage', side: 1, amount: [20, 6, 4, 2][i], health: h, source: (['spell', 'reflect', 'burn', 'crumble'] as const)[i] }, p), i * 100))
-      setTimeout(() => hud.play({ type: 'heal', side: 1, amount: 8, health: 76 }, p), 400)
-      setTimeout(() => hud.play({ type: 'status', side: 1, status: 'burn' }, p), 500)
-      setTimeout(() => hud.play({ type: 'status', side: 1, status: 'jinx' }, p), 600)
-      setTimeout(() => hud.play({ type: 'drain', side: 1, element: 'water' }, p), 700)
+    live() {
+      hud.close()
+      fight = newFight(books)
+      think = createRival({}, 7)
+      hud.open(['You', 'Morwen'])
+      running = true
     },
+    state: () => ({ tick: fight.tick, health: fight.fighters.map((f) => f.health) }),
   },
 })
 
-const query = new URLSearchParams(location.search)
-if (query.has('boot')) {
-  const page = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html')
-  document.head.append(...page.querySelectorAll('style'))
-  document.body.append(page.querySelector('#boot')!)
-} else if (query.has('fatal')) showFatal('The 3D scene could not start. Try updating your browser or graphics driver, then reload.')
+if (new URLSearchParams(location.search).has('fatal')) showFatal('The 3D scene could not start. Try updating your browser or graphics driver, then reload.')
 else {
   ready()
-  rest()
+  pose('fireball')
+  frame()
 }

@@ -1,11 +1,9 @@
-// The casting circle in front of a mage's hand: line-art layers that draw themselves on and counter-rotate.
+// The casting circle in front of a mage's hand: rings of script that draw themselves on, with the spell's rune in the middle.
+// One mesh and one texture per mage, so a whole circle is a single draw call.
 import * as THREE from 'three/webgpu'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { atan, attribute, float, floor, fract, mix, positionGeometry, select, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
-import type { Element } from '../rules/spells.ts'
-import { clock, damp } from './clock.ts'
-import { MAGIC } from './particles.ts'
-import type { Circle } from '../types.ts'
+import { attribute, float, int, mix, positionGeometry, smoothstep, texture, uniform, uniformArray, uv, varying, vec2, vec3 } from 'three/tsl'
+import { GLYPHS } from '../rules/rune.ts'
+import { hotter } from './particles.ts'
 
 const TAU = Math.PI * 2
 type Ctx = CanvasRenderingContext2D
@@ -136,85 +134,6 @@ const figure: Trace = (g) => {
   for (let i = 0; i < 24; i++) around(g, (i / 24) * TAU, 148, () => line(g, 2.5, () => g.arc(0, 0, 2, 0, TAU)))
 }
 
-const flame: Trace = (g) => {
-  line(g, 9, () => {
-    g.moveTo(8, -128)
-    g.bezierCurveTo(-4, -82, 30, -62, 52, -34)
-    g.bezierCurveTo(66, -44, 70, -62, 62, -80)
-    g.bezierCurveTo(112, -34, 108, 46, 66, 76)
-    g.bezierCurveTo(30, 104, -30, 104, -66, 76)
-    g.bezierCurveTo(-106, 44, -96, -12, -54, -52)
-    g.bezierCurveTo(-58, -28, -48, -14, -34, -8)
-    g.bezierCurveTo(-48, -58, -24, -94, 8, -128)
-  }, true)
-  line(g, 4, () => {
-    g.moveTo(4, -38)
-    g.bezierCurveTo(-2, -8, 40, 10, 36, 44)
-    g.bezierCurveTo(32, 80, -32, 80, -36, 44)
-    g.bezierCurveTo(-38, 20, -18, 8, -12, -8)
-    g.bezierCurveTo(-8, 12, 2, 16, 8, 18)
-    g.bezierCurveTo(14, -2, -6, -16, 4, -38)
-  })
-  ring(g, 11, 7, true, 0, TAU, 0, 46)
-  line(g, 4, () => {
-    g.moveTo(-70, 104)
-    g.quadraticCurveTo(0, 134, 70, 104)
-  })
-}
-
-const wave: Trace = (g) => {
-  line(g, 9, () => {
-    g.moveTo(0, -128)
-    g.bezierCurveTo(18, -70, 84, -20, 84, 36)
-    g.bezierCurveTo(84, 86, 46, 118, 0, 118)
-    g.bezierCurveTo(-46, 118, -84, 86, -84, 36)
-    g.bezierCurveTo(-84, -20, -18, -70, 0, -128)
-  }, true)
-  for (const y of [18, 54]) line(g, 5, () => {
-    g.moveTo(-58, y)
-    g.bezierCurveTo(-36, y - 30, -20, y - 30, 0, y)
-    g.bezierCurveTo(20, y + 30, 36, y + 30, 58, y)
-  }, true)
-  line(g, 4, () => g.arc(0, 36, 66, 2.1, 3))
-}
-
-const peak: Trace = (g) => {
-  line(g, 9, () => {
-    g.moveTo(-118, 84)
-    g.lineTo(-28, -112)
-    g.lineTo(14, -34)
-    g.lineTo(44, -78)
-    g.lineTo(118, 84)
-    g.closePath()
-  }, true)
-  line(g, 4, () => {
-    g.moveTo(-28, -112)
-    g.lineTo(-44, -20)
-    g.lineTo(-12, 14)
-    g.lineTo(-36, 84)
-    g.moveTo(44, -78)
-    g.lineTo(38, 8)
-    g.lineTo(60, 84)
-    g.moveTo(-92, 112)
-    g.lineTo(92, 112)
-  })
-}
-
-const gust: Trace = (g) => {
-  for (let i = 0; i < 3; i++) {
-    g.save()
-    g.rotate((i / 3) * TAU)
-    line(g, 9, () => {
-      g.moveTo(0, 0)
-      g.bezierCurveTo(10, -60, 60, -104, 96, -66)
-      g.bezierCurveTo(116, -38, 84, -10, 62, -26)
-      g.bezierCurveTo(48, -38, 58, -58, 72, -52)
-    }, true)
-    line(g, 4, () => g.arc(0, 0, 122, -1.9, -1.15))
-    g.restore()
-  }
-}
-
 // Secret magic: a closed eye of a moon, the same for every spell.
 const veil: Trace = (g) => {
   line(g, 9, () => {
@@ -224,170 +143,139 @@ const veil: Trace = (g) => {
   for (let i = -2; i <= 2; i++) ring(g, 7 - Math.abs(i) * 1.5, 4, true, 0, TAU, 72, i * 32)
 }
 
-const SIGILS = { fire: flame, water: wave, earth: peak, air: gust, veil }
-const SIGIL_KEYS = Object.keys(SIGILS) as (keyof typeof SIGILS)[]
-// Centre x, y and size of the sigils when there are one, two or three.
-const PLACES = [[[0, 0, 1]], [[-0.14, 0, 0.52], [0.14, 0, 0.52]], [[0, 0.15, 0.48], [-0.14, -0.09, 0.48], [0.14, -0.09, 0.48]]]
+/** Everything on one sheet: three quarters hold the rings, the last holds every rune in a grid, and the veil's closed eye after them. */
+const SHEET = 2048, HALF = SHEET / 2, GRID = 5, CELL = Math.floor(HALF / GRID)
+const RUNES = Object.keys(GLYPHS)
+export const VEIL = 'veil'
+const cellOf = (id: string) => (id === VEIL ? RUNES.length : Math.max(0, RUNES.indexOf(id)))
 
-// extent: half-size of the layer's plane in drawing units (500 = the circle's radius). rim: ring repeated as a
-// thin upright band, which is what keeps the circle visible edge-on.
-const LAYERS = [
-  { draw: outer, extent: 506, size: 1024, rim: 492, depth: -0.08, speed: 0.22, heads: 1, turn: 0.25, glow: 1.45 },
-  { draw: script, extent: 420, size: 1024, rim: 405, depth: 0, speed: -0.34, heads: 2, turn: 0.6, glow: 1.3 },
-  { draw: figure, extent: 340, size: 1024, rim: 296, depth: 0.09, speed: 0.16, heads: 1, turn: 0, glow: 1.35 },
-]
-/** Delay between one layer starting and the next. */
-const STAGGER = 0.13
-
-/** All sigils on one sheet, four to a row. */
-function sigilSheet() {
+function bake(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas')
-  canvas.width = 1280
-  canvas.height = 640
+  canvas.width = canvas.height = SHEET
   const g = canvas.getContext('2d')!
   g.fillStyle = '#000'
-  g.fillRect(0, 0, 1280, 640)
+  g.fillRect(0, 0, SHEET, SHEET)
   g.globalCompositeOperation = 'lighter'
   g.lineCap = g.lineJoin = 'round'
-  SIGIL_KEYS.forEach((key, i) => {
+  const place = (x: number, y: number, scale: number, draw: Trace) => {
     g.save()
-    g.translate(160 + (i % 4) * 320, 160 + Math.floor(i / 4) * 320)
-    SIGILS[key](g)
+    g.translate(x, y)
+    g.scale(scale, scale)
+    draw(g)
     g.restore()
-  })
+  }
+  for (const { draw, x, y } of RINGS) place((x + 0.5) * HALF, (y + 0.5) * HALF, HALF / 1012, draw)
+  const cell = (i: number, scale: number, draw: Trace) => place(HALF + (i % GRID + 0.5) * CELL, HALF + (Math.floor(i / GRID) + 0.5) * CELL, scale, draw)
+  RUNES.forEach((id, i) => cell(i, CELL / 1240, () => line(g, 74, () => {
+    for (const { x, y } of GLYPHS[id]) g.lineTo(x - 500, y - 500)
+  }, true)))
+  cell(RUNES.length, CELL / 310, veil)
   const map = new THREE.CanvasTexture(canvas)
   map.anisotropy = 4
-  const planes = [0, 1, 2].map((slot) => {
-    const plane = new THREE.PlaneGeometry(0.64, 0.64)
-    plane.setAttribute('slot', new THREE.BufferAttribute(new Float32Array(4).fill(slot), 1))
-    return plane
-  })
-  return { map, geometry: mergeGeometries(planes)! }
+  return map
 }
-let sheet: ReturnType<typeof sigilSheet> | undefined
 
-let cache: { map: THREE.CanvasTexture; geometry: THREE.BufferGeometry }[] | undefined
+// Radii in drawing units, 500 being the circle's edge. x and y: which quarter of the sheet.
+const RINGS = [
+  { draw: outer, x: 0, y: 0, from: 408, to: 498 },
+  { draw: script, x: 1, y: 0, from: 330, to: 408 },
+  { draw: figure, x: 0, y: 1, from: 138, to: 330 },
+]
+/** The layers of the mesh. HOOP closes in on the circle and touches it when the spell leaves. CROWN is only for a surge. */
+const OUTER = 0, SCRIPT = 1, FIGURE = 2, RUNE = 3, HOOP = 4, CROWN = 5, LAYERS = 6
+const RUNE_SIZE = 0.66
 
-function assets() {
-  return (cache ??= LAYERS.map(({ draw, extent, size, rim }) => {
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = size
-    const g = canvas.getContext('2d')!
-    g.fillStyle = '#000'
-    g.fillRect(0, 0, size, size)
-    g.translate(size / 2, size / 2)
-    g.scale(size / 2 / extent, size / 2 / extent)
-    g.globalCompositeOperation = 'lighter'
-    g.lineCap = g.lineJoin = 'round'
-    draw(g)
-    const map = new THREE.CanvasTexture(canvas)
-    map.anisotropy = 8
-
-    // Plane and rim band in one geometry, sized for a circle of radius 1.
-    const half = extent / 500
-    const plane = new THREE.PlaneGeometry(half * 2, half * 2)
-    const band = new THREE.CylinderGeometry(rim / 500, rim / 500, 0.022, 96, 1, true).rotateX(Math.PI / 2)
-    const p = band.attributes.position
-    for (let i = 0; i < p.count; i++) {
-      // Every band vertex samples the ring line itself.
-      band.attributes.uv.setXY(i, 0.5 + p.getX(i) / half / 2, 0.5 + p.getY(i) / half / 2)
+/** Only the bands that hold lines, so nothing is spent on the empty middle. Cut into chunks that can fly apart. */
+function build(): THREE.BufferGeometry {
+  const position: number[] = [], at: number[] = [], extra: number[] = [], chunk: number[] = [], index: number[] = []
+  const SEGMENTS = 64
+  const vertex = (x: number, y: number, u: number, v: number, layer: number, turn: number, a: number, wild: number) => {
+    position.push(x, y, 0)
+    at.push(u / SHEET, 1 - v / SHEET)
+    extra.push(layer, turn)
+    chunk.push(Math.sin(a), Math.cos(a), wild)
+  }
+  const quad = () => {
+    const n = position.length / 3
+    index.push(n - 4, n - 3, n - 2, n - 2, n - 3, n - 1)
+  }
+  const band = (layer: number, source: number, from: number, to: number, line?: number) => {
+    const { x, y } = RINGS[source]
+    let wild = 0
+    for (let i = 0; i < SEGMENTS; i++) {
+      if (i % 4 === 0) wild = Math.random()
+      const middle = ((Math.floor(i / 4) * 4 + 2) / SEGMENTS) * TAU
+      for (const turn of [i / SEGMENTS, (i + 1) / SEGMENTS]) for (const r of [from, to]) {
+        const a = turn * TAU, reach = ((line ?? r) / 1012) * HALF
+        vertex(Math.sin(a) * r / 500, Math.cos(a) * r / 500, (x + 0.5) * HALF + Math.sin(a) * reach, (y + 0.5) * HALF - Math.cos(a) * reach, layer, turn, middle, wild)
+      }
+      quad()
     }
-    return { map, geometry: mergeGeometries([plane, band])! }
-  }))
+  }
+  RINGS.forEach(({ from, to }, i) => band(i, i, from, to))
+  // The hoop is a plain bright line: every corner reads the heavy ring of the outer band.
+  band(HOOP, 0, 488, 500, 492)
+  band(CROWN, 0, 408, 498)
+  for (const [i, x] of [-1, 1].entries()) {
+    for (const [j, y] of [-1, 1].entries()) vertex(x * RUNE_SIZE, y * RUNE_SIZE, HALF + i * CELL, HALF + (1 - j) * CELL, RUNE, 0, x * 0.8 + (y < 0 ? 3 : 0), 0.4)
+  }
+  quad()
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(at, 2))
+  geometry.setAttribute('extra', new THREE.Float32BufferAttribute(extra, 2))
+  geometry.setAttribute('chunk', new THREE.Float32BufferAttribute(chunk, 3))
+  geometry.setIndex(index)
+  return geometry
 }
 
-export type WovenCircle = Circle & {
-  /** Take the colours and sigils of these elements, or of veiled magic. flourish floods them in instead of switching. */
-  wear(weave: Element[] | null, flourish?: boolean): void
-}
+let shared: { map: THREE.CanvasTexture; geometry: THREE.BufferGeometry } | undefined
 
-export function createCircle(radius: number): WovenCircle {
-  const root = new THREE.Group()
-  const tints = [0, 1, 2].map(() => uniform(new THREE.Color()))
-  const goals = tints.map(() => new THREE.Color())
-  const layers = assets().map(({ map, geometry }, i) => {
-    const spec = LAYERS[i]
-    const progress = uniform(0)
-    const pulse = uniform(1)
+export type Circle = ReturnType<typeof createCircle>
 
-    const mask = texture(map)
-    const p = uv().sub(0.5)
-    const angle = fract(atan(p.y, p.x).div(TAU).add(spec.turn).mul(spec.heads))
-    const behind = progress.mul(1.12).sub(angle)
-    const drawn = smoothstep(0, 0.006, behind)
-    const edge = drawn.mul(smoothstep(0, 0.11, behind).oneMinus())
-    const white = mask.g.mul(0.3).add(edge.mul(0.7)).min(1)
+export function createCircle(radius: number) {
+  const { map, geometry } = (shared ??= { map: bake(), geometry: build() })
+  // Per layer: angle, size, depth, how much of it is drawn. And: colour, brightness.
+  const shapes = Array.from({ length: LAYERS }, () => new THREE.Vector4(0, 1, 0, 0))
+  const paints = Array.from({ length: LAYERS }, () => new THREE.Vector4(1, 1, 1, 0))
+  const crack = uniform(0), cell = uniform(new THREE.Vector2())
 
-    const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
-    material.forceSinglePass = true
-    material.fog = false
-    material.colorNode = mix(tints[i], vec3(1), white)
-      .mul(mask.r.mul(drawn).mul(pulse).mul(float(spec.glow).add(mask.g.mul(0.25)).add(edge.mul(2.5))))
+  const extra = attribute<'vec2'>('extra', 'vec2'), chunk = attribute<'vec3'>('chunk', 'vec3')
+  const layer = int(extra.x.add(0.5))
+  const shape = uniformArray<'vec4'>(shapes, 'vec4').element(layer) as unknown as THREE.Node<'vec4'>
+  const paint = varying(uniformArray<'vec4'>(paints, 'vec4').element(layer) as unknown as THREE.Node<'vec4'>)
+  const isRune = smoothstep(0.4, 0.6, extra.x.sub(RUNE).abs()).oneMinus()
 
-    const mesh = new THREE.Mesh(geometry, material)
-    mesh.position.z = spec.depth * radius
-    mesh.visible = false
-    root.add(mesh)
-    return { mesh, progress, pulse, speed: spec.speed }
-  })
+  const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor })
+  material.forceSinglePass = true
+  material.fog = false
+  const c = shape.x.cos(), s = shape.x.sin()
+  const thrown = chunk.xy.mul(crack.mul(chunk.z.mul(0.55).add(0.12)))
+  const flat = positionGeometry.xy.add(thrown)
+  material.positionNode = vec3(vec2(flat.x.mul(c).sub(flat.y.mul(s)), flat.x.mul(s).add(flat.y.mul(c))).mul(shape.y), shape.z.add(crack.mul(chunk.z.sub(0.5)).mul(0.9)))
 
-  sheet ??= sigilSheet()
-  const places = tints.map(() => uniform(new THREE.Vector4())) // x, y, size, cell on the sheet
-  const slot = attribute<'float'>('slot', 'float')
-  const second = slot.greaterThan(0.5), third = slot.greaterThan(1.5)
-  const place = select(third, places[2], select(second, places[1], places[0]))
-  const cell = place.w
-  const mark = texture(sheet.map, vec2(uv().x.add(cell.mod(4)), uv().y.add(floor(cell.div(4)).oneMinus())).div(vec2(4, 2)))
-  const sigilDrawn = uniform(0), sigilGlow = uniform(1)
-  const traced = smoothstep(0, 0.02, sigilDrawn.mul(1.05).sub(fract(atan(uv().y.sub(0.5), uv().x.sub(0.5)).div(TAU).add(0.75))))
-  const ink = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
-  ink.forceSinglePass = true
-  ink.fog = false
-  ink.positionNode = positionGeometry.mul(place.z).add(vec3(place.xy, 0))
-  ink.colorNode = mix(select(third, tints[2], select(second, tints[1], tints[0])), vec3(1), mark.g.mul(0.3)).mul(mark.r).mul(traced).mul(sigilGlow)
-  const sigils = new THREE.Mesh(sheet.geometry, ink)
-  sigils.position.z = 0.18 * radius
-  root.add(sigils)
-  let opened = 0, fresh = 1, flash = 0
+  const mask = texture(map, varying(uv().add(cell.mul(isRune))))
+  // Bright lines go to the hot shade of their own colour: tone mapping would turn an orange pushed towards white pink.
+  const hot = varying(hotter(paint.rgb).mul(0.62))
+  const behind = varying(shape.w.mul(1.12).sub(extra.y))
+  const drawn = smoothstep(0, 0.006, behind)
+  const edge = drawn.mul(smoothstep(0, 0.11, behind).oneMinus())
+  material.colorNode = mix(paint.rgb, hot, mask.g.mul(0.55).add(edge.mul(0.6)).min(1)).mul(mask.r.mul(drawn).mul(paint.w).mul(float(1).add(mask.g.mul(0.2)).add(edge.mul(1.5))))
 
+  // Everything adds light, except that the rune darkens what is behind it: it must read against a bright mage too.
+  material.opacityNode = smoothstep(0.42, 0.64, varying(positionGeometry.xy).length()).oneMinus().mul(varying(isRune)).mul(paint.w.min(1)).mul(0.62)
+
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.frustumCulled = false
+  mesh.scale.setScalar(radius)
   return {
-    root,
-    open(amount) {
-      layers.forEach(({ mesh, progress }, i) => {
-        const t = THREE.MathUtils.clamp((amount - i * STAGGER) / (1 - LAYERS.length * STAGGER), 0, 1)
-        const back = 1 + 3.5 * (t - 1) ** 3 + 2.5 * (t - 1) ** 2
-        progress.value = t
-        mesh.visible = t > 0
-        mesh.scale.setScalar(radius * (0.78 + 0.22 * back))
-      })
-      opened = THREE.MathUtils.clamp((amount - LAYERS.length * STAGGER) / (1 - LAYERS.length * STAGGER), 0, 1)
-      sigilDrawn.value = Math.min(opened, fresh)
-      sigils.visible = opened > 0
-      sigils.scale.setScalar(radius)
-    },
-    wear(weave, flourish = false) {
-      const keys: (keyof typeof SIGILS)[] = weave ?? ['veil']
-      places.forEach(({ value }, i) => {
-        const [x, y, size] = PLACES[keys.length - 1][i] ?? [0, 0, 0]
-        value.set(x, y, size, SIGIL_KEYS.indexOf(keys[i % keys.length]))
-        goals[i].copy(MAGIC[keys[i % keys.length]])
-        if (!flourish) tints[i].value.copy(goals[i])
-      })
-      flash = flourish ? 1 : 0
-      fresh = flourish ? 0 : 1
-    },
-    update() {
-      flash *= 1 - damp(5)
-      fresh = Math.min(1, fresh + clock.dt * 2.2)
-      tints.forEach(({ value }, i) => value.lerp(goals[i], damp(9)))
-      sigilDrawn.value = Math.min(opened, fresh)
-      sigilGlow.value = 1.9 + flash * 1.5
-      // The sigils stay upright and sway instead of spinning.
-      sigils.rotation.z = Math.sin(clock.time * 1.3) * 0.05
-      layers.forEach((layer, i) => {
-        layer.mesh.rotation.z += clock.dt * layer.speed
-        layer.pulse.value = 1 + 0.09 * Math.sin(clock.time * 3.1 - i * 0.9) + flash
-      })
+    mesh, shapes, paints, crack,
+    /** The spell whose rune stands in the middle, or VEIL. Only moves a window over the sheet. */
+    show(id: string) {
+      const i = cellOf(id)
+      cell.value.set((i % GRID) * CELL / SHEET, -Math.floor(i / GRID) * CELL / SHEET)
     },
   }
 }
+
+export const LAYER = { OUTER, SCRIPT, FIGURE, RUNE, HOOP, CROWN }

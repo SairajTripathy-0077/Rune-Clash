@@ -1,0 +1,30 @@
+/* Lies under every button of the interface: whatever they don't take is drawn on. */
+.hands { position: absolute; inset: 0; pointer-events: auto; touch-action: none; cursor: crosshair; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.hands[hidden] { display: none; }
+.hands canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
+
+/* The ruin's own stone and brass, big enough to hit without looking. */
+.hold-guard {
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: none;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 4px solid #0c0820;
+  border-radius: 50%;
+  background: #2a2146;
+  box-shadow: inset 0 0 0 3px #e8b04a, inset 0 9px 0 #54447f;
+  color: #f2e6cf;
+  touch-action: none;
+}
+.lefty .hold-guard { left: auto; right: max(14px, env(safe-area-inset-right)); }
+.hands.touch .hold-guard { display: block; }
+.hold-guard svg { position: absolute; inset: 17px; fill: currentColor; }
+/* A finger covers it, so a wider ring has to say that it is held. */
+.hold-guard::after { content: ''; position: absolute; inset: -14px; border: 5px solid #7fe3ff; border-radius: 50%; opacity: 0; transform: scale(.8); transition: opacity .08s, transform .08s; }
+.hold-guard.held { color: #7fe3ff; transform: scale(.95); }
+.hold-guard.held::after { opacity: 1; transform: none; }
+.hold-guard:focus-visible { outline: 3px solid #f2e6cf; outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) { .hold-guard::after { transition: none; } }

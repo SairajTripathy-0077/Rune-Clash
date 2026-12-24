@@ -19,7 +19,6 @@ ball.visible = false
 stage.scene.add(ball)
 const orange = new THREE.Color(0xff7a26)
 
-let paused = false
 const timer = new THREE.Timer()
 stage.renderer.setAnimationLoop(() => {
   timer.update()
@@ -27,7 +26,7 @@ stage.renderer.setAnimationLoop(() => {
   player.update()
   rival.update()
   if (ball.visible) stage.lightUp(ball.position, orange, 16)
-  if (!paused) stage.render()
+  stage.render()
 })
 
 /** Feed the governor a steady frame time per level and list the ratios it settles through. */
@@ -45,7 +44,6 @@ function governorCheck(start: number, msAt: (ratio: number) => number, seconds: 
 
 Object.assign(window, {
   stage, THREE, clock, governorCheck, player, rival, ball,
-  pause: (on: boolean) => { paused = on },
   cam: () => [...stage.camera.position.toArray(), stage.camera.fov].map((n) => +n.toFixed(3)),
   /** Where each mage's feet and hat land on screen, 0-1 from the top left. */
   framing: () => [PLAYER_X, RIVAL_X].flatMap((x) => [0, 2.2].map((y) => {
@@ -65,35 +63,3 @@ Object.assign(window, {
     hitStop(0.12)
   },
 })
-
-// Compare the cost of parts: every variant in turn, many rounds, reporting the fastest and middle times in ms per frame.
-async function bench(rounds = 40, frames = 6) {
-  paused = true
-  const p = (window as any).perf, { renderer, scenePass, bloomNode, moon, pipeline, scene } = p
-  const gpu = renderer.backend.device?.queue
-  const run = async (n: number) => {
-    const t = performance.now()
-    for (let i = 0; i < n; i++) { if (i % 2) moon.shadow.needsUpdate = true; renderer._nodes.nodeFrame.update(); player.update(); rival.update(); pipeline.render() }
-    const cpu = (performance.now() - t) / n
-    if (gpu) await gpu.onSubmittedWorkDone()
-    else { const gl = renderer.backend.gl; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)) }
-    return [(performance.now() - t) / n, cpu]
-  }
-  const variants: Record<string, [() => void, () => void]> = {
-    all: [() => {}, () => {}],
-  }
-  renderer.setPixelRatio(1)
-  const times: Record<string, number[][]> = {}
-  for (let r = -1; r < rounds; r++) for (const [name, [on, off]] of Object.entries(variants)) {
-    on()
-    const t = await run(frames)
-    off()
-    if (r >= 0) (times[name] ??= []).push(t)
-  }
-  paused = false
-  return Object.entries(times).map(([name, t]) => {
-    const s = t.map((x) => x[0]).sort((a, b) => a - b), c = t.map((x) => x[1]).sort((a, b) => a - b)
-    return `${name} min ${s[0].toFixed(1)} mid ${s[s.length >> 1].toFixed(1)} cpu ${c[0].toFixed(1)}`
-  }).join(' | ')
-}
-Object.assign(window, { bench })
