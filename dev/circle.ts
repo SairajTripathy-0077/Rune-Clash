@@ -1,8 +1,10 @@
 import { harness } from './harness.ts'
+import type { Element } from '../src/rules/spells.ts'
 import { createCircle } from '../src/scene/circle.ts'
 const h = await harness({ eye: [0, 0, 5], look: [0, 0, 0] })
-const circles = [0xff8a3c, 0x54e0ff].map((color, i) => {
-  const c = createCircle({ radius: 1.15, color })
+const circles = [['fire', 'earth', 'air'], null].map((weave, i) => {
+  const c = createCircle(1.15)
+  c.wear(weave as Element[] | null)
   c.root.position.x = i ? 1.4 : -1.4
   h.scene.add(c.root)
   return c

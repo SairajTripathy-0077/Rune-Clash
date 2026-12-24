@@ -1,17 +1,22 @@
 import * as THREE from 'three/webgpu'
-import { luminance, mix, screenUV, smoothstep, toonOutlinePass, vec3, vec4 } from 'three/tsl'
+import { BasicShadowFilter, luminance, mix, screenSize, screenUV, smoothstep, toonOutlinePass, vec2, vec3, vec4 } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import type { Shot, Stage } from '../types.ts'
 import { createArena } from './arena.ts'
-import { clock } from './clock.ts'
+import { clock, damp } from './clock.ts'
 import { createSky } from './sky.ts'
 import { MOON } from './toon.ts'
 
 // Camera x y z, look-at x y z, vertical field of view, and how much of the 16:9 width narrow screens must keep (0-1).
 const SHOTS: Record<Shot, number[]> = {
+  title: [-5.3, 0.6, 3.3, -4.88, 1.8, -0.7, 50, 0.45],
   wide: [-4.9, 1.2, 7.6, 0.5, 2.55, -0.5, 46, 0.82],
   cast: [-6.9, 2.3, 2.6, 1.2, 1.65, -0.4, 40, 0.5],
   impact: [1.5, 0.85, 4.6, 3.1, 1.75, 0, 46, 0.5],
+  clash: [0, 1.3, 9.5, 0, 2.1, 0, 46, 0.95],
+  hurt: [-0.9, 0.85, 3.5, -3.05, 1.75, 0, 46, 0.5],
+  victory: [-4.4, 0.55, 4, -2.35, 1.45, 0.65, 50, 0.7],
+  defeat: [6, 0.6, 3, 2, 1.6, 0.2, 48, 0.7],
 }
 const FULL_ASPECT = 16 / 9
 const WIDEST_FOV = 62
@@ -77,21 +82,40 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
   moon.shadow.mapSize.set(1024, 1024)
   Object.assign(moon.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 30 })
   moon.shadow.normalBias = 0.04
+  if (!query.has('old')) { // TEMP
+  // One smooth hardware sample instead of five scattered ones: cheaper, and the crisp edge suits the cel look.
+  moon.shadow.filterNode = BasicShadowFilter
+  moon.shadow.autoUpdate = false
+  }
   scene.add(moon)
   const fill = new THREE.DirectionalLight(0xffd9b8, 0.9)
   fill.position.set(-4, 4, 8)
   scene.add(fill)
-  const spellLight = new THREE.PointLight(0xff8a3c, 0, 14, 1.6)
-  scene.add(spellLight)
+  const glow = new THREE.PointLight(0xff8a3c, 0, 14, 1.6)
+  scene.add(glow)
 
   const pipeline = new THREE.RenderPipeline(renderer)
   const scenePass = toonOutlinePass(scene, camera, new THREE.Color(0x0c0820), 0.0028)
   Object.assign(scenePass, { options: { samples: 4 } })
-  const lit = scenePass.rgb.add(bloom(scenePass, 0.7, 0.55, 1).rgb)
+  const glare = bloom(scenePass, 0.7, 0.55, 1)
+  if (!query.has('old')) { // TEMP
+  // Quarter size and three blur levels cost a third of the default. The soft first read keeps thin glowing lines from flickering.
+  glare.setResolutionScale(0.25)
+  Object.assign(glare, { _nMips: 3 })
+  glare.highPassFn = () => {
+    const corner = (x: number, y: number) => {
+      const c = scenePass.getTextureNode().sample(screenUV.add(vec2(x, y).div(screenSize.mul(4)))).rgb
+      return c.mul(smoothstep(1, 1.01, luminance(c)))
+    }
+    return vec4(corner(-1, -1).add(corner(1, -1)).add(corner(-1, 1)).add(corner(1, 1)).div(4), 1)
+  }
+  }
+  const lit = scenePass.rgb.add(glare.rgb)
   const graded = lit.mul(mix(vec3(0.9, 0.98, 1.12), vec3(1), smoothstep(0, 0.35, luminance(lit))))
   const vignette = smoothstep(0.4, 0.85, screenUV.sub(0.5).length()).mul(0.4).oneMinus()
   pipeline.outputNode = vec4(graded.mul(vignette), 1)
 
+  const bloomNode = glare; Object.assign(window, { perf: { scenePass, bloomNode, moon, renderer, pipeline, scene } }) // TEMP
   let governor = createGovernor(1)
   let start = 0
   function resize(): void {
@@ -110,15 +134,18 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
   let trauma = 0
   let shakeTime = 0
   let lastFrame = 0
+  let shadowAge = 0
   const view = [...SHOTS.wide]
   const speed = view.map(() => 0)
   const target = new THREE.Vector3()
   const look = new THREE.Vector3()
+  const handover = new THREE.Vector3()
+  const brightest = { at: new THREE.Vector3(), color: new THREE.Color(), intensity: 0 }
 
   function moveCamera(): void {
     const still = calm.matches
     const travel = still ? 0.35 : 1
-    tracked?.getWorldPosition(target)
+    if (tracked) tracked.getWorldPosition(target).add(handover.multiplyScalar(exp(-4 * clock.dt)))
     for (let i = 0; i < view.length; i++) {
       let goal = lerp(SHOTS.wide[i], SHOTS[current][i], travel)
       if (tracked && i < 6) {
@@ -160,12 +187,34 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
     }
   }
 
+  function moveLight(): void {
+    if (brightest.intensity > 0) {
+      const ease = glow.intensity < 0.1 ? 1 : damp(22)
+      glow.position.lerp(brightest.at, ease)
+      glow.color.lerp(brightest.color, ease)
+    }
+    glow.intensity = lerp(glow.intensity, brightest.intensity, damp(brightest.intensity > glow.intensity ? 25 : 6))
+    brightest.intensity = 0
+    arena.glow(min(1, glow.intensity / 18), glow.color)
+  }
+
   const stage: Stage = {
-    scene, camera, renderer, spellLight,
+    scene, camera, renderer,
     shot(name) { current = name },
-    track(object) { tracked = object },
+    track(object) {
+      if (object === tracked) return
+      // The gap between the old and new target closes over a moment, so the camera never jumps from one to the other.
+      if (object && tracked) handover.copy(target).sub(object.getWorldPosition(target))
+      else handover.setScalar(0)
+      tracked = object
+    },
     shake(amount) { if (!calm.matches) trauma = min(1, trauma + amount) },
-    floorGlow: arena.glow,
+    lightUp(at, color, intensity) {
+      if (intensity <= brightest.intensity) return
+      brightest.at.copy(at)
+      brightest.color.copy(color)
+      brightest.intensity = intensity
+    },
     render() {
       const now = performance.now()
       const seconds = (now - lastFrame) / 1000
@@ -173,7 +222,13 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
       if (seconds < 0.5) governor.add(seconds) // longer gaps mean the tab was hidden
       renderer.setPixelRatio(governor.ratio)
       moveCamera()
+      moveLight()
       arena.update()
+      // Shadows refresh 30 times a second at most, which the eye can't tell from 60.
+      if ((shadowAge += clock.realDt) > 0.03) {
+        shadowAge = 0
+        moon.shadow.needsUpdate = true
+      }
       pipeline.render()
     },
     stats: () => ({

@@ -10,8 +10,8 @@
   border: 0;
   overflow: hidden;
   pointer-events: auto;
-  color: #f3ecff;
-  background: radial-gradient(circle at 50% 50%, #0906209e 0, #09062070 34vmin, #09062000 78vmin);
+  color: #f2e6cf;
+  background: radial-gradient(circle at 50% 50%, #0906209e 0, #09062078 32vmin, #09062000 56vmin);
   font: 500 22px/1.2 'Grenze Gotisch Variable', 'Palatino Linotype', Georgia, serif;
   letter-spacing: 0.02em;
   user-select: none;
@@ -38,7 +38,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px 12px;
+  gap: 8px 14px;
   padding: 0 calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
   pointer-events: none;
 }
@@ -53,26 +53,25 @@
   position: relative;
   min-height: 48px;
   padding: 0 20px;
-  border: 1px solid #a9a2e080;
-  border-radius: 4px;
-  overflow: hidden;
+  border: 2px solid #e8b04a;
+  border-radius: 2px;
   color: inherit;
-  background: #17123acc;
+  background: #2a2146;
+  box-shadow: 0 0 0 3px #0c0820, inset 0 3px #54447f, inset 0 -4px #171030;
   font: inherit;
   letter-spacing: inherit;
   cursor: pointer;
   pointer-events: auto;
   touch-action: none;
 }
-.runepad button:hover { border-color: #ffc46b; }
-.runepad button:focus-visible { outline: 3px solid #ffd58a; outline-offset: 3px; }
-.runepad button.runepad-cancel { padding: 0 14px; border-color: transparent; background: #17123a80; }
-.runepad button.runepad-cancel:hover { border-color: #a9a2e080; }
+.runepad button:hover { background: #3a2e60; }
+.runepad button:focus-visible { outline: 3px solid #f2e6cf; outline-offset: 5px; }
+.runepad button.runepad-cancel { padding: 0 14px; border-color: #7d6fa8; }
 .runepad-steady::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, #7a2410, #b04a16 calc(100% - 4px), #ffc46b 0);
+  background: linear-gradient(90deg, #7a2410, #a8430f calc(100% - 4px), #ffd773 0);
   transform: scaleX(var(--fill, 0));
   transform-origin: 0 50%;
 }
@@ -81,8 +80,9 @@
   position: relative;
   margin-left: 10px;
   padding: 1px 8px 2px;
-  border: 1px solid #a9a2e080;
-  border-radius: 3px;
+  border: 1px solid #e8b04a;
+  border-radius: 2px;
+  background: #171030;
   font: inherit;
   font-size: 18px;
 }

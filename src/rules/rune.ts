@@ -1,4 +1,5 @@
 // Pure rune scoring. No Three.js or DOM here: the future server runs this same file.
+import type { Element } from './spells.ts'
 
 export type Point = { x: number; y: number }
 export type Tier = 'fizzle' | 'steady' | 'perfect'
@@ -14,11 +15,24 @@ const PERFECT_ERROR = 36
 const STEADY_ERROR = 85
 const MAX_LENGTH_RATIO = 1.7
 
-/** One lopsided flame, drawn in a single stroke. */
-export const FIRE: Point[] = smooth([
-  [330, 890], [170, 680], [250, 450], [430, 280], [470, 90],
-  [600, 260], [620, 430], [740, 330], [830, 560], [800, 760], [660, 890],
-])
+/** One stroke each. Their placing matters too: tracing one must fizzle against every other. */
+export const GLYPHS: Record<Element, Point[]> = {
+  // A lopsided flame.
+  fire: smooth([
+    [330, 890], [170, 680], [250, 450], [430, 280], [470, 90],
+    [600, 260], [620, 430], [740, 330], [830, 560], [800, 760], [660, 890],
+  ]),
+  // A swell that rears up and curls back on itself.
+  water: smooth([
+    [60, 800], [220, 770], [350, 640], [430, 450], [550, 280], [730, 210], [890, 300], [930, 470], [840, 610], [690, 600], [650, 480],
+  ]),
+  // A squared spiral, as carved in old stone.
+  earth: straight([[70, 170], [930, 170], [930, 860], [70, 860], [70, 470], [500, 470]]),
+  // A gust that sweeps in from the right and winds up.
+  air: smooth([
+    [950, 560], [760, 690], [500, 740], [250, 670], [110, 470], [160, 250], [360, 140], [550, 220], [580, 400], [430, 480], [340, 390],
+  ]),
+}
 
 export function scoreRune(glyphs: Point[][], strokes: Point[][]): RuneScore {
   const total = glyphs.reduce((sum, glyph, i) => sum + strokeAccuracy(glyph, strokes[i] ?? []), 0)
@@ -86,5 +100,15 @@ function smooth(control: [number, number][]): Point[] {
     }
   }
   const [x, y] = control[control.length - 1]
+  return [...out, { x, y }]
+}
+
+/** Straight edges with sharp corners. Points sit close together so smoothing a drawn line only softens the corners. */
+function straight(corners: [number, number][]): Point[] {
+  const out = corners.slice(1).flatMap(([x, y], i) => {
+    const [fromX, fromY] = corners[i]
+    return Array.from({ length: 16 }, (_, s) => ({ x: Math.round(fromX + ((x - fromX) * s) / 16), y: Math.round(fromY + ((y - fromY) * s) / 16) }))
+  })
+  const [x, y] = corners[corners.length - 1]
   return [...out, { x, y }]
 }

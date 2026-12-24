@@ -413,7 +413,13 @@ const MOVES: Record<Pose, Beat[]> = {
   defeat: [[0, HIT, 5, 0.6], [0.16, DEFEAT, 1.7, 0.72]],
 }
 
-export function createMage(palette: MagePalette): Mage {
+const PALETTES: Record<'player' | 'rival', MagePalette> = {
+  player: { coat: 0x2b2f6b, trim: 0xe8b04a, accent: 0xd1452f, glow: 0xffa040 },
+  rival: { coat: 0x5b1f3a, trim: 0xbfd0e8, accent: 0x1f7d86, glow: 0x54e0ff },
+}
+
+export async function createMage(who: 'player' | 'rival'): Promise<Mage> {
+  const palette = PALETTES[who]
   const root = new THREE.Group(), rig = new THREE.Group()
   root.add(rig)
   const bones = Array.from({ length: BONES }, () => new THREE.Bone())

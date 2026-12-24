@@ -1,16 +1,31 @@
-// One pooled particle system: sparks, stars, flame licks and smoke puffs, drawn hard-edged in a single draw call.
+// One pooled particle system: sparks, stars, flames, smoke, shards and drops, drawn hard-edged in a single draw call.
 import * as THREE from 'three/webgpu'
-import { cos, float, fwidth, instancedDynamicBufferAttribute, mix, select, sin, smoothstep, sqrt, texture, uv, vec2, vec3, vec4 } from 'three/tsl'
+import { cos, float, fwidth, instancedDynamicBufferAttribute, mix, positionGeometry, pow, select, sin, smoothstep, sqrt, texture, uv, varying, vec2, vec3, vec4 } from 'three/tsl'
+import type { Element } from '../rules/spells.ts'
 import { clock } from './clock.ts'
 
-const MAX = 900
-const STRIDE = 16 // x y z size, r g b solid, age shape rotation seed, stretch - - -
+const TAU = Math.PI * 2
+const MAX = 1500
+const STRIDE = 16 // x y z size, r g b solid, age shape rotation seed, stretch ember(r g b)
 const SIM = 12 // vx vy vz life, drag rise pull spin, size grow delay -
+
+/** Middle band of each element, linear. veil is magic whose elements are still secret. */
+export const MAGIC: Record<Element | 'veil', THREE.Color> = {
+  fire: new THREE.Color(0.98, 0.25, 0.008), // kept below 1: tone mapping turns brighter oranges pink
+  water: new THREE.Color(0x3aa8ff),
+  earth: new THREE.Color(0xc8a24a),
+  air: new THREE.Color(0x8ff0c8),
+  veil: new THREE.Color(0xb9a8ff),
+}
 
 export const SPARK = 0
 export const STAR = 1
 export const FLAME = 2
 export const SMOKE = 3
+/** A tumbling chunk of rock or ice in two flat tones, inked at the edge. */
+export const SHARD = 4
+/** A water drop flying round end first, with a hard highlight. */
+export const DROP = 5
 
 export interface Style {
   shape: number
@@ -24,11 +39,13 @@ export interface Style {
   drag?: number
   /** Upward acceleration. Negative falls. */
   rise?: number
-  /** Strength of the spring towards the focus. */
+  /** Strength of the spring towards the focus given to emit. */
   pull?: number
   /** Size gained over its life, as a fraction. -1 shrinks to nothing. */
   grow?: number
   spin?: number
+  /** Smoke only: the colour still glowing along its torn undersides while it is young. */
+  ember?: THREE.Color
 }
 
 /** Tileable noise. Red: round cells, for billows. Green: soft clouds, for erosion. */
@@ -68,22 +85,27 @@ export const noiseMap = (() => {
 /** A crisp, antialiased edge where field crosses zero. */
 export const edge = (field: THREE.Node<'float'>) => field.div(fwidth(field).max(1e-4)).add(0.5).clamp()
 
+/** The same hue pushed towards white, for the hottest band. */
+export const hotter = (c: THREE.Node<'vec3'>) => pow(c.div(c.r.max(c.g).max(c.b).max(1e-3)), vec3(0.35)).mul(1.9)
+/** The same hue, dark and saturated, for the coolest band. */
+export const deeper = (c: THREE.Node<'vec3'>) => c.mul(c).mul(0.5)
+
 function createMaterial(buffer: THREE.InterleavedBuffer): THREE.SpriteNodeMaterial {
   const a = instancedDynamicBufferAttribute<'vec4'>(buffer, 'vec4', STRIDE, 0)
   const b = instancedDynamicBufferAttribute<'vec4'>(buffer, 'vec4', STRIDE, 4)
   const c = instancedDynamicBufferAttribute<'vec4'>(buffer, 'vec4', STRIDE, 8)
-  const stretch = instancedDynamicBufferAttribute<'vec4'>(buffer, 'vec4', STRIDE, 12).x
+  const d = instancedDynamicBufferAttribute<'vec4'>(buffer, 'vec4', STRIDE, 12)
   const material = new THREE.SpriteNodeMaterial({
     transparent: true, depthWrite: false, blending: THREE.CustomBlending,
     blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   })
   material.positionNode = a.xyz
-  material.scaleNode = vec2(a.w.mul(stretch), a.w)
+  material.scaleNode = vec2(a.w.mul(d.x), a.w)
   material.rotationNode = c.z
 
   const p = uv().mul(2).sub(1).toVar()
   const age = c.x, shape = c.y, seed = c.w
-  const isFlame = shape.equal(FLAME), isSmoke = shape.equal(SMOKE)
+  const isFlame = shape.equal(FLAME), isSmoke = shape.equal(SMOKE), isShard = shape.equal(SHARD), isDrop = shape.equal(DROP)
   // Flame noise streams towards the tip. Smoke noise stays put, so puffs keep their billows as they erode.
   const flow = select(isFlame, vec2(p.x.mul(0.16).sub(age.mul(0.5)), p.y.mul(0.13)), p.mul(0.21))
   const n = texture(noiseMap, flow.add(vec2(seed, seed.mul(7.31))))
@@ -101,12 +123,24 @@ function createMaterial(buffer: THREE.InterleavedBuffer): THREE.SpriteNodeMateri
   const eaten = smoothstep(0.25, 1, age).mul(n.g.mul(1.5).add(0.25))
   const smoke = float(0.62).sub(r).add(n.r.sub(0.45).mul(0.6)).sub(eaten)
 
-  const field = select(isSmoke, smoke, select(isFlame, flame, select(shape.equal(STAR), star, spark))).toVar()
+  // Five random cuts. Each is linear across the quad, so the vertices do the trigonometry.
+  const corner = positionGeometry.xy.mul(2)
+  const cut = (i: number) => {
+    const angle = seed.mul(97.3 + i * 31).sin().mul(0.55).add(i * TAU / 5)
+    return float(0.62).add(seed.mul(61.7 + i * 47).sin().mul(0.2)).sub(corner.dot(vec2(cos(angle), sin(angle))))
+  }
+  const cuts = varying(vec4(cut(0), cut(1), cut(2), cut(3)))
+  const ridge = seed.mul(40)
+  const last = varying(vec2(cut(4), corner.dot(vec2(cos(ridge), sin(ridge))).add(seed.mul(77).sin().mul(0.2)).mul(sin(ridge.add(c.z)).sign())))
+  const shard = cuts.x.min(cuts.y).min(cuts.z).min(cuts.w).min(last.x)
+
+  const drop = tail.mul(sqrt(p.x.oneMinus())).mul(0.7).sub(p.y.abs())
+
+  const field = select(isSmoke, smoke, select(isFlame, flame, select(isShard, shard, select(isDrop, drop, select(shape.equal(STAR), star, spark))))).toVar()
   const shown = edge(field)
 
   const mid = b.rgb
-  const hot = mix(mid, vec3(1, 0.75, 0.2), 0.85).mul(1.9)
-  const deep = mid.mul(mid).mul(0.5)
+  const hot = hotter(mid), deep = deeper(mid)
 
   // Spark and star: bright core in a coloured edge. Flame: three bands that cool with age.
   const heat = field.sub(age.mul(select(isFlame, float(0.28), float(0))))
@@ -116,20 +150,23 @@ function createMaterial(buffer: THREE.InterleavedBuffer): THREE.SpriteNodeMateri
   const up = p.dot(vec2(sin(c.z), cos(c.z)))
   const lit = edge(up.mul(0.5).add(n.r.mul(0.95)).sub(r.mul(0.25)).sub(0.5))
   // Young puffs are still burning along their torn undersides.
-  const embers = edge(smoothstep(0.55, 0.1, age).mul(n.g.mul(0.5).sub(up.mul(0.22))).sub(0.03).sub(field))
-  const ash = mix(mix(mid.mul(0.36), mid, lit), vec3(0.98, 0.2, 0.005), embers)
+  const embers = edge(smoothstep(0.55, 0.1, age).mul(n.g.mul(0.5).sub(up.mul(0.22))).sub(0.03).sub(field)).mul(d.y.add(d.z).add(d.w).mul(1000).min(1))
+  const ash = mix(mix(mid.mul(0.36), mid, lit), d.yzw, embers)
 
-  const rgb = select(isSmoke, ash, fire)
+  const rock = mix(mid.mul(0.1), mix(mid.mul(0.4), mid, edge(last.y)), edge(field.sub(0.09)))
+
+  const gleam = p.sub(vec2(0.3, 0)).sub(vec2(sin(c.z), cos(c.z)).mul(0.17)).mul(vec2(1, 1.7)).length()
+  const water = mix(mix(mid.mul(0.4), mid, edge(field.sub(0.1))), hot, edge(float(0.17).sub(gleam)))
+
+  const rgb = select(isSmoke, ash, select(isShard, rock, select(isDrop, water, fire)))
   material.outputNode = vec4(rgb.mul(shown), shown.mul(b.a))
   return material
 }
 
 export interface Particles {
   object: THREE.Sprite
-  /** What styles with pull are drawn towards. */
-  focus: THREE.Vector3
-  /** Sizes and lives vary by about a third around the style. Does nothing when the pool is full. */
-  emit(style: Style, x: number, y: number, z: number, vx: number, vy: number, vz: number, scale?: number, delay?: number): void
+  /** Sizes and lives vary by about a third around the style. focus is followed live. Does nothing when the pool is full. */
+  emit(style: Style, x: number, y: number, z: number, vx: number, vy: number, vz: number, scale?: number, delay?: number, focus?: THREE.Vector3): void
   update(camera: THREE.Camera): void
 }
 
@@ -141,21 +178,20 @@ export function createParticles(): Particles {
   object.frustumCulled = false
   object.renderOrder = 10
   object.count = 2
-  const focus = new THREE.Vector3()
+  const targets: (THREE.Vector3 | undefined)[] = new Array(MAX)
   let live = 0
 
   return {
     object,
-    focus,
-    emit(style, x, y, z, vx, vy, vz, scale = 1, delay = 0) {
+    emit(style, x, y, z, vx, vy, vz, scale = 1, delay = 0, focus) {
       if (live === MAX) return
       const g = live * STRIDE, s = live * SIM
-      live++
+      targets[live++] = focus
       const vary = 0.7 + Math.random() * 0.6
       gpu[g] = x; gpu[g + 1] = y; gpu[g + 2] = z; gpu[g + 3] = 0
       gpu[g + 4] = style.color.r; gpu[g + 5] = style.color.g; gpu[g + 6] = style.color.b; gpu[g + 7] = style.solid
       gpu[g + 8] = 0; gpu[g + 9] = style.shape; gpu[g + 10] = style.shape === STAR ? 0 : Math.random() * 6.28; gpu[g + 11] = Math.random()
-      gpu[g + 12] = 1
+      gpu[g + 12] = 1; gpu[g + 13] = style.ember?.r ?? 0; gpu[g + 14] = style.ember?.g ?? 0; gpu[g + 15] = style.ember?.b ?? 0
       sim[s] = vx; sim[s + 1] = vy; sim[s + 2] = vz; sim[s + 3] = style.life * (0.7 + Math.random() * 0.6)
       sim[s + 4] = style.drag ?? 0; sim[s + 5] = style.rise ?? 0; sim[s + 6] = style.pull ?? 0; sim[s + 7] = (style.spin ?? 0) * (Math.random() * 2 - 1)
       sim[s + 8] = style.size * scale * vary; sim[s + 9] = style.grow ?? 0; sim[s + 10] = delay
@@ -171,11 +207,13 @@ export function createParticles(): Particles {
         else {
           gpu[g + 8] += dt / sim[s + 3]
           if (gpu[g + 8] >= 1) continue
-          const pull = sim[s + 6] * dt
+          const focus = targets[i]
+          if (focus) {
+            const pull = sim[s + 6] * dt
+            sim[s] += (focus.x - gpu[g]) * pull; sim[s + 1] += (focus.y - gpu[g + 1]) * pull; sim[s + 2] += (focus.z - gpu[g + 2]) * pull
+          }
           const keep = Math.exp(-sim[s + 4] * dt)
-          sim[s] = (sim[s] + (focus.x - gpu[g]) * pull) * keep
-          sim[s + 1] = (sim[s + 1] + (focus.y - gpu[g + 1]) * pull + sim[s + 5] * dt) * keep
-          sim[s + 2] = (sim[s + 2] + (focus.z - gpu[g + 2]) * pull) * keep
+          sim[s] *= keep; sim[s + 1] = (sim[s + 1] + sim[s + 5] * dt) * keep; sim[s + 2] *= keep
           gpu[g] += sim[s] * dt; gpu[g + 1] += sim[s + 1] * dt; gpu[g + 2] += sim[s + 2] * dt
           // Sparks bounce off the floor.
           if (gpu[g + 1] < 0.03 && sim[s + 1] < 0) { gpu[g + 1] = 0.03; sim[s + 1] *= -0.35 }
@@ -184,7 +222,7 @@ export function createParticles(): Particles {
           gpu[g + 3] = size
 
           const shape = gpu[g + 9]
-          if (shape === SPARK || shape === FLAME) {
+          if (shape === SPARK || shape === FLAME || shape === DROP) {
             // Point along the motion as the camera sees it, perspective included.
             const x = gpu[g], y = gpu[g + 1], z = gpu[g + 2], vx = sim[s], vy = sim[s + 1], vz = sim[s + 2]
             const depth = Math.min(-0.1, m[2] * x + m[6] * y + m[10] * z + m[14])
@@ -194,12 +232,17 @@ export function createParticles(): Particles {
             const speed = Math.hypot(sx, sy)
             if (speed > 0.01) gpu[g + 10] = Math.atan2(sy, sx)
             gpu[g + 12] = shape === SPARK ? Math.min(14, 2.5 + (speed * 0.035) / Math.max(size, 0.01)) : 1.5
-          } else gpu[g + 10] += sim[s + 7] * dt
+          } else {
+            gpu[g + 10] += sim[s + 7] * dt
+            // Foreshortening, so a chunk seems to tumble in depth.
+            if (shape === SHARD) gpu[g + 12] = 0.55 + 0.45 * Math.abs(Math.sin(gpu[g + 10] * 1.7))
+          }
         }
         // Closing gaps in order keeps the draw order stable, so overlapping smoke never flickers.
         if (kept !== i) {
           gpu.copyWithin(kept * STRIDE, g, g + STRIDE)
           sim.copyWithin(kept * SIM, s, s + SIM)
+          targets[kept] = targets[i]
         }
         kept++
       }

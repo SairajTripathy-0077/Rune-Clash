@@ -1,16 +1,20 @@
 // Renders every sound offline, measures it and draws waveform + spectrogram. Temporary.
 import { createSound, soundOn } from '../src/audio.ts'
+import { ELEMENTS, SPELLS, type Element, type Spell } from '../src/rules/spells.ts'
 
-const RATE = 44100
-const SECONDS = 5
+const RATE = 32000
+const SECONDS = 4
 type Play = (s: ReturnType<typeof soundOn>) => void
 
+let left = 0
 async function render(play: Play, later: [number, Play][] = []) {
   const ctx = new OfflineAudioContext(2, RATE * SECONDS, RATE)
   const s = soundOn(ctx)
   for (const [at, f] of later) ctx.suspend(at).then(() => { f(s); ctx.resume() })
   play(s)
   const buffer = await ctx.startRendering()
+  await new Promise((r) => setTimeout(r, 30))
+  left = Math.max(left, s.voices())
   return [buffer.getChannelData(0), buffer.getChannelData(1)]
 }
 
@@ -66,54 +70,81 @@ function measure([l, r]: Float32Array[]) {
 }
 
 const TIERS = ['fizzle', 'steady', 'perfect'] as const
+type S = ReturnType<typeof soundOn>
+const spell = (id: string) => SPELLS.find((x) => x.id === id)!
+const pure = (e: Element): Spell => ({ ...spell('fireball'), id: e, weave: [e, e] })
+const at = (t: number, f: (s: S) => void) => [t, f] as [number, Play]
 const cases: [string, Play, [number, Play][]?][] = [
-  ['charge 0.33-0.66-1-0', (s) => s.charge(0.33), [[1, (s) => s.charge(0.66)], [2, (s) => s.charge(1)], [3, (s) => s.charge(0)]]],
-  ['stroke 0 acc 20', (s) => s.stroke(0, 20)],
-  ['stroke 0 acc 100', (s) => s.stroke(0, 100)],
-  ['strokes 0-4', (s) => s.stroke(0, 90), [1, 2, 3, 4].map((i) => [i * 0.4, (s: ReturnType<typeof soundOn>) => s.stroke(i, 90)] as [number, Play])],
+  ['charge 0.33-0.66-1-0', (s) => s.charge(0.33), [at(1, (s) => s.charge(0.66)), at(2, (s) => s.charge(1)), at(3, (s) => s.charge(0))]],
+  ['stroke acc 20', (s) => s.stroke(0, 20)],
+  ['stroke acc 100', (s) => s.stroke(0, 100)],
   ...TIERS.map((t) => ['verdict ' + t, (s) => s.verdict(t)] as [string, Play]),
-  ...TIERS.map((t) => ['launch ' + t, (s) => s.launch(t)] as [string, Play]),
-  ...TIERS.map((t) => ['impact ' + t, (s) => s.impact(t)] as [string, Play]),
-  ['worst case stack', (s) => { s.charge(1); for (let i = 0; i < 30; i++) { s.stroke(i, 100); s.verdict('perfect'); s.launch('perfect'); s.impact('perfect') } }, [[1, (s) => s.charge(0)]]],
-  ['spam 60x in 1.5s', () => {}, Array.from({ length: 60 }, (_, i) => [0.01 + i * 0.025, (s: ReturnType<typeof soundOn>) => { s.stroke(i % 8, 80); s.impact('perfect'); s.charge(i % 2) }] as [number, Play])],
-  ['volume 0', (s) => { s.volume(0); setTimeout(() => {}); }, [[0.5, (s) => s.impact('perfect')]]],
+  ...ELEMENTS.map((e) => ['launch ' + e, (s) => s.launch(pure(e), 'perfect')] as [string, Play]),
+  ...ELEMENTS.map((e) => ['impact ' + e, (s) => s.impact(pure(e), 'perfect')] as [string, Play]),
+  ...SPELLS.map((x) => [x.id + ' launch', (s) => s.launch(x, 'perfect')] as [string, Play]),
+  ...SPELLS.map((x) => [x.id + ' impact', (s) => s.impact(x, 'perfect')] as [string, Play]),
+  ...TIERS.map((t) => ['launch ' + t, (s) => s.launch(spell('firestorm'), t)] as [string, Play]),
+  ...TIERS.map((t) => ['impact ' + t, (s) => s.impact(spell('firestorm'), t)] as [string, Play]),
+  ['blocked held', (s) => s.blocked(false)],
+  ['blocked broken', (s) => s.blocked(true)],
+  ['hurt 5', (s) => s.hurt(5)],
+  ['hurt 34', (s) => s.hurt(34)],
+  ...(['heal', 'burn', 'jinx', 'drain', 'crumble'] as const).map((k) => ['cue ' + k, (s) => s.cue(k)] as [string, Play]),
+  ...[0, 1, 2, 3, -1].map((i) => ['pick ' + i, (s) => s.pick(i)] as [string, Play]),
+  ...[5, 1].map((n) => ['tick ' + n, (s) => s.tick(n)] as [string, Play]),
+  ['press', (s) => s.press()],
+  ...(['win', 'lose', 'draw'] as const).map((r) => ['outcome ' + r, (s) => s.outcome(r)] as [string, Play]),
+  ['two grand + blocked', (s) => { s.charge(1); s.launch(spell('meteor'), 'perfect'); s.launch(spell('thunderhead'), 'perfect'); s.impact(spell('meteor'), 'perfect'); s.impact(spell('thunderhead'), 'perfect'); s.blocked(true); s.outcome('win') }, [at(1, (s) => s.charge(0))]],
+  ['spam', () => {}, Array.from({ length: 40 }, (_, i) => at(0.01 + i * 0.03, (s) => { s.pick(i % 4); s.press(); s.impact(spell('meteor'), 'perfect'); s.launch(spell('ice-lance'), 'perfect'); s.charge(i < 39 ? i % 2 : 0) }))],
+  ['music only', (s) => { s.volume(0, 1); s.music('duel') }],
+  ['music ducked', (s) => { s.volume(0, 1); s.music('duel') }, [at(1, (s) => s.impact(spell('meteor'), 'perfect'))]],
+  ['all at full', (s) => { s.music('tense'); s.impact(spell('meteor'), 'perfect'); s.impact(spell('thunderhead'), 'perfect'); s.blocked(true) }],
+  ['volume 0', (s) => s.volume(0, 0), [at(0.5, (s) => s.impact(spell('meteor'), 'perfect'))]],
 ]
 
 const g = (document.getElementById('c') as HTMLCanvasElement).getContext('2d')!
 const report: Record<string, ReturnType<typeof measure>> = {}
 Object.assign(window, { report })
-for (let n = 0; n < cases.length; n++) {
-  const [name, play, later] = cases[n]
+// The whole set takes longer than one browser run allows: ?part=0..15 does a sixteenth.
+const part = Number(new URLSearchParams(location.search).get('part') ?? 0)
+const size = Math.ceil(cases.length / 16)
+const mine = cases.slice(part * size, (part + 1) * size)
+for (let n = 0; n < mine.length; n++) {
+  const [name, play, later] = mine[n]
   const data = await render(play, later)
   const m = (report[name] = measure(data))
-  const x = (n % 3) * 426 + 4, y = Math.floor(n / 3) * 120, w = 418
+  // Loudness 1.25-2.5 s: shows the music dipping under an impact.
+  if (name.startsWith('music')) Object.assign(m, { rms: +Math.hypot(...data[0].subarray(1.5 * RATE, 2.25 * RATE).map((v) => v / Math.sqrt(0.75 * RATE))).toFixed(4) })
+  if (name.startsWith('charge')) Object.assign(window, { chargeRms: [0, 1, 2].map((i) => +Math.hypot(...data[0].subarray((i + 0.5) * RATE, (i + 1.2) * RATE).map((v) => v / Math.sqrt(0.7 * RATE))).toFixed(4)) })
+  const x = (n % 6) * 213 + 4, y = Math.floor(n / 6) * 66, w = 205
   g.fillStyle = '#dfe'
   g.font = '11px monospace'
-  g.fillText(`${name}  pk ${m.peak} rms ${m.rms} ${m.seconds}s ${m.centroid}Hz`, x, y + 11)
+  g.fillText(`${name} ${m.peak} ${m.centroid}Hz`, x, y + 9)
   g.fillStyle = '#6cf'
   const per = data[0].length / w
   for (let i = 0; i < w; i++) {
     let lo = 0, hi = 0
     for (let j = Math.floor(i * per); j < (i + 1) * per; j++) { lo = Math.min(lo, data[0][j]); hi = Math.max(hi, data[0][j]) }
-    g.fillRect(x + i, y + 35 - hi * 20, 1, Math.max(0.5, (hi - lo) * 20))
+    g.fillRect(x + i, y + 22 - hi * 11, 1, Math.max(0.5, (hi - lo) * 11))
   }
   const spec = frames(data[0])
   for (let i = 0; i < w; i++) {
     const f = spec[Math.floor((i / w) * spec.length)]
-    for (let row = 0; row < 60; row++) {
+    for (let row = 0; row < 30; row++) {
       // Log frequency, 40 Hz at the bottom to 16 kHz at the top.
-      const bin = (40 * 400 ** (row / 60) * N) / RATE
+      const bin = (40 * 400 ** (row / 30) * N) / RATE
       const b = Math.floor(bin), db = 20 * Math.log10(f[b] + (f[b + 1] - f[b]) * (bin - b) + 1e-9)
       const v = Math.max(0, Math.min(1, (db + 40) / 80))
       g.fillStyle = `rgb(${255 * v * v},${255 * v ** 3},${40 + 180 * v - 100 * v ** 4})`
-      g.fillRect(x + i, y + 118 - row, 1, 1)
+      g.fillRect(x + i, y + 63 - row, 1, 1)
     }
   }
 }
 
 // The real-context wrapper: silent before unlock, no throws after.
 const sound = createSound()
-const all = () => { sound.charge(0.5); sound.stroke(0, 50); sound.verdict('steady'); sound.launch('steady'); sound.impact('steady'); sound.volume(0.5); sound.charge(0) }
+const all = () => { sound.music('duel'); sound.blocked(true); sound.hurt(9); sound.cue('heal'); sound.pick(1); sound.tick(2); sound.press(); sound.outcome('draw'); sound.music(null); sound.charge(0.5); sound.stroke(0, 50); sound.verdict('steady'); sound.launch(SPELLS[0], 'steady'); sound.impact(SPELLS[0], 'steady'); sound.volume(0.5, 0.5); sound.charge(0) }
 all(); sound.unlock(); sound.unlock(); all()
+Object.assign(window, { left: () => left })
 
 Object.assign(window, { done: true })
