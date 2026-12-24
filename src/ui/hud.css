@@ -150,6 +150,7 @@
 .pop.heal b { color: #9dffb8; }
 @keyframes pop { 0% { opacity: 0; transform: scale(2); } 20%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-22px); } }
 
+.stalled { position: absolute; top: 24%; left: 0; right: 0; text-align: center; font-size: 30px; font-weight: 800; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
 .shout { position: absolute; top: 30%; left: 0; right: 0; text-align: center; font-size: clamp(64px, 17vmin, 140px); font-weight: 900; line-height: 1; color: #ffd773; }
 .shout span { display: inline-block; -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; animation: shout .7s cubic-bezier(.2, 1.5, .4, 1) both; }
 @keyframes shout { 0% { opacity: 0; transform: scale(2); } 25%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(.85); } }

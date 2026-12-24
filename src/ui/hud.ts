@@ -134,6 +134,8 @@ export function createHud(root: HTMLElement): Hud {
   const blockRing = block.querySelector<SVGElement>('.closing')!
   const blockWord = block.querySelector('p')!
 
+  const stalled = add(top, 'stalled')
+  stalled.setAttribute('role', 'status')
   const words = [add(root, 'word side0'), add(root, 'word side1'), add(root, 'word middle')]
   const pops = add(root, 'pops')
   pops.setAttribute('aria-hidden', 'true')
@@ -214,13 +216,13 @@ export function createHud(root: HTMLElement): Hud {
     for (const ring of closing.values()) ring.style.transform = `scale(${scale})`
   }
 
-  function updateBlock(fight: Fight, head: ScreenPoint): void {
+  function updateBlock(fight: Fight, head: ScreenPoint, lead: number): void {
     let shot = null
-    for (const s of fight.shots) if (s.side === 1 && s.lands - fight.tick <= WARNING && (!shot || s.lands < shot.lands)) shot = s
+    for (const s of fight.shots) if (s.side === 1 && s.lands - fight.tick - lead <= WARNING && (!shot || s.lands < shot.lands)) shot = s
     let state = ''
     let left = 0
     if (shot) {
-      left = Math.max(0, shot.lands - fight.tick)
+      left = Math.max(0, shot.lands - fight.tick - lead)
       const hex = spellOf(shot.spell).type === 'hex'
       state = hex ? 'on hex' : left <= Math.max(6, PARRY - shot.rally * 2) ? 'on strike now' : 'on strike'
     }
@@ -251,11 +253,11 @@ export function createHud(root: HTMLElement): Hud {
       top.hidden = true
       pops.replaceChildren()
       for (const el of [...words, shouted]) el.innerHTML = ''
-      told = blockState = ''
+      told = blockState = stalled.textContent = ''
       tell.className = 'tell'
       block.className = 'block'
     },
-    update(fight, heads) {
+    update(fight, heads, lead) {
       for (const side of [0, 1] as const) {
         const s = sides[side]
         const f = fight.fighters[side]
@@ -275,7 +277,7 @@ export function createHud(root: HTMLElement): Hud {
         for (let i = 0; i < s.pages.length; i++) updatePage(s.pages[i], f, i, fight.tick)
       }
       updateTell(fight, heads[1])
-      updateBlock(fight, heads[0])
+      updateBlock(fight, heads[0], lead)
     },
     play(event: FightEvent, at) {
       if (event.type === 'damage') {
@@ -311,6 +313,10 @@ export function createHud(root: HTMLElement): Hud {
     shout(word) {
       flash(shouted, word, 700)
       news.textContent = word
+    },
+    stalled(on) {
+      const text = on ? 'Waiting for your friend…' : ''
+      if (stalled.textContent !== text) stalled.textContent = text
     },
   }
 }

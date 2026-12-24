@@ -7,7 +7,7 @@ const KEY = 'runeclash.progress'
 const VERSION = 1
 
 /** The spell ids in a saved list, each once. Anything else in there is dropped. */
-const ids = (list: unknown) => [...new Set(Array.isArray(list) ? list : [])].filter((id): id is string => SPELLS.some((s) => s.id === id))
+export const spellIds = (list: unknown) => [...new Set(Array.isArray(list) ? list : [])].filter((id): id is string => SPELLS.some((s) => s.id === id))
 
 export function loadProgress(): Progress {
   let raw: { version?: unknown; known?: unknown; equipped?: unknown; beaten?: unknown } | null = null
@@ -15,8 +15,8 @@ export function loadProgress(): Progress {
     raw = JSON.parse(localStorage.getItem(KEY) ?? 'null')
   } catch {} // blocked or broken storage: start fresh
   if (raw?.version !== VERSION) return { known: [...STARTERS], equipped: [...STARTERS], beaten: 0 }
-  const known = ids([...STARTERS, ...ids(raw.known)])
-  const equipped = ids(raw.equipped).filter((id) => known.includes(id)).slice(0, PAGES)
+  const known = spellIds([...STARTERS, ...spellIds(raw.known)])
+  const equipped = spellIds(raw.equipped).filter((id) => known.includes(id)).slice(0, PAGES)
   return {
     known,
     equipped: equipped.length ? equipped : [...STARTERS],

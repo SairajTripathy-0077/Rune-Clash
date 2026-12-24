@@ -51,6 +51,23 @@
 .rc-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rc-pair > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 
+/* ---- a friend ---- */
+.rc-lobby { --plain: ui-monospace, Consolas, Menlo, monospace; /* codes must be read letter by letter */ padding-left: max(3.4vw, env(safe-area-inset-left)); justify-content: center; gap: 14px; overflow-y: auto; }
+.rc-lobby > * { box-sizing: border-box; width: min(470px, 100%); flex: none; }
+.rc-lobby h1 { margin: 0; font-size: clamp(40px, 9vmin, 68px); font-weight: 900; line-height: 1; color: #ffd773; -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; }
+.rc-panel { pointer-events: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 18px; background: linear-gradient(#54447f 0 5px, #2a2146 5px); outline: 4px solid var(--ink); font-size: 22px; font-weight: 700; }
+.rc-panel label { display: grid; gap: 6px; }
+.rc-panel input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px 2px; background: #171030; border: 3px solid var(--ink); border-radius: 0; color: var(--bone); font: 700 17px/1 var(--plain); outline: none; pointer-events: auto; }
+.rc-panel input:focus-visible { border-color: var(--bone); }
+.rc-panel [name='code'] { text-transform: uppercase; letter-spacing: .12em; }
+.rc-code { font: 700 1.35em/1 var(--plain); letter-spacing: .12em; color: #ffd773; user-select: text; pointer-events: auto; }
+.rc-local, .rc-wrong { font-size: 19px; color: #ffb0a0; }
+.rc-wrong:empty { display: none; }
+.rc-status { padding-top: 12px; border-top: 2px solid #171030; }
+.rc-notice { align-items: center; justify-content: center; gap: 24px; }
+.rc-button:disabled { cursor: default; }
+.rc-button:disabled::after { background: linear-gradient(#8d889b 0 4px, #6b6680 4px calc(100% - 5px), #171030 0); }
+
 /* ---- the climb: a staircase, or a ladder when the screen is upright ---- */
 .rc-rivals { --w: 1180px; }
 .rc-climb { list-style: none; flex-direction: row; align-items: end; gap: 4px; }
@@ -91,6 +108,7 @@ button.rc-rung:hover .rc-bust { transform: translateY(-5px) scale(1.08); }
 @keyframes rc-rise { from { opacity: 0; transform: translateY(18px); } }
 .rc-versus .rc-list, .rc-result .rc-list { flex-direction: row; justify-content: center; }
 :is(.rc-versus, .rc-result) .rc-button { min-width: 210px; }
+.rc-friendly .rc-button { min-width: 0; }
 .rc-screen.rc-versus .rc-main { min-width: 300px; min-height: 62px; font-size: 32px; font-weight: 900; }
 
 /* ---- result ---- */
@@ -245,6 +263,13 @@ button.rc-rung:hover .rc-bust { transform: translateY(-5px) scale(1.08); }
   .rc-fight strong { font-size: 32px; }
   .rc-fight span { font-size: 19px; }
   .rc-pair { gap: 6px; }
+  .rc-lobby { display: grid; grid-template: auto auto 1fr / minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 10px 18px; }
+  .rc-lobby > * { width: 100%; }
+  .rc-lobby h1 { grid-column: 1 / -1; }
+  .rc-lobby > .rc-panel:first-of-type { grid-row: 2 / 4; }
+  .rc-lobby > .rc-list { grid-column: 2; }
+  .rc-panel { gap: 8px; padding: 12px 16px 14px; font-size: 20px; }
+  .rc-screen.rc-friendly .rc-main { min-width: 200px; }
   .rc-body { padding-block: 10px 14px; }
   .rc-slab header { padding-block: 2px; }
   .rc-steps { gap: 14px 20px; }

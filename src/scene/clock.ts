@@ -15,6 +15,8 @@ export const clock = {
   realDt: 0,
   /** Slow motion, set by whoever directs the scene. 1 is normal. */
   scale: 1,
+  /** A duel with a friend: their clock can't be stopped, so hit-stop is off. */
+  shared: false,
 }
 
 export function tick(realDt: number): void {
@@ -42,6 +44,7 @@ export const wait = (seconds: number): Promise<void> => tween(seconds, () => {})
 
 /** Freeze the action briefly. Overlapping stops keep the longest one. */
 export function hitStop(seconds: number, slow = 0.05): void {
+  if (clock.shared) return
   stopLeft = Math.max(stopLeft, seconds)
   stopScale = slow
 }

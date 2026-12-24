@@ -152,8 +152,8 @@ export function createDirector({ stage, vfx, hud, sound, mages }: { stage: Stage
       for (const event of events) show(event, fight)
     },
 
-    /** Every frame, after the ticks. drawing: how far along the player's own rune is, 0-1. */
-    update(fight: Fight, drawing: number): void {
+    /** Every frame, after the ticks. drawing: how far along the player's own rune is, 0-1. lead: see Hud. */
+    update(fight: Fight, drawing: number, lead = 0): void {
       fight.fighters.forEach((f, i) => {
         const side = i as Side
         if (busy[side] > 0 && (busy[side] -= clock.dt) <= 0 && f.raised === null && !f.casting && f.health > 0) mages[side].pose('idle')
@@ -165,7 +165,7 @@ export function createDirector({ stage, vfx, hud, sound, mages }: { stage: Stage
       })
       sound.charge(fight.fighters[0].casting ? 0.8 : gathered[0] * 0.7)
       heads.forEach((head, side) => onScreen(mages[side].chest, 0.9, head))
-      hud.update(fight, heads)
+      hud.update(fight, heads, lead)
     },
 
     /** The last blow, in slow motion. */

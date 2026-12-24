@@ -1,3 +1,4 @@
+import type { Friend } from './friend.ts'
 import type { Color, Group, Object3D, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from 'three/webgpu'
 import type { Fight, FightEvent } from './rules/fight.ts'
 import type { Rival } from './rules/ladder.ts'
@@ -125,13 +126,16 @@ export interface Hud {
   /**
    * Called every frame. Everything on screen follows from the fight itself: health, mana, guard, focus, both books and which
    * pages are resting, what each mage is winding up, and what is about to land. heads: above each mage, in CSS pixels.
-   * It must cost almost nothing when nothing changed.
+   * It must cost almost nothing when nothing changed. lead: how many ticks late the guard answers, so that the ring for
+   * blocking can close that much sooner.
    */
-  update(fight: Fight, heads: [ScreenPoint, ScreenPoint]): void
+  update(fight: Fight, heads: [ScreenPoint, ScreenPoint], lead: number): void
   /** A single moment: numbers, words, flashes. at is where the mage it happens to is on screen. */
   play(event: FightEvent, at: ScreenPoint): void
   /** A big word in the middle: 3, 2, 1, Duel! */
   shout(word: string): void
+  /** The friend's game has gone quiet, and the duel can't go on without it. */
+  stalled(on: boolean): void
 }
 
 export interface DrawingEvents {
@@ -172,17 +176,24 @@ export type Progress = {
 }
 
 export type Next = 'again' | 'ladder'
+export type Facts = { seconds: number; parries: number; perfects: number }
 
 export interface Screens {
   settings: Settings
   /** True while a dialog is open over a duel. The fight stands still. */
   readonly paused: boolean
   /** Title, ladder, grimoire and settings. Resolves with the rival to fight. */
-  menu(progress: Progress): Promise<Rival>
+  menu(progress: Progress): Promise<Rival | 'friend'>
+  /** Shows the invitation until the friend is there. Resolves with 'back', the code of another duel to join, or '' when they are. */
+  lobby(friend: Friend, code: string, invited: boolean): Promise<string>
+  /** Both show their pages and get ready. Resolves with 'back', or '' when the duel begins or the line is over. */
+  meet(friend: Friend, progress: Progress): Promise<string>
+  notice(text: string): Promise<void>
   /** The rival introduces themselves. Resolves when the player is ready. */
   versus(rival: Rival): Promise<void>
-  result(outcome: 'win' | 'lose' | 'draw', rival: Rival, facts: { seconds: number; parries: number; perfects: number }): Promise<Next>
-  inDuel(on: boolean, onLeave: () => void): void
+  result(outcome: 'win' | 'lose' | 'draw', name: string, facts: Facts, withFriend: boolean): Promise<Next>
+  /** shared: the friend plays on, so dialogs don't pause the duel. */
+  inDuel(on: boolean, onLeave: () => void, shared?: boolean): void
 }
 
 export interface GrimoireBook {

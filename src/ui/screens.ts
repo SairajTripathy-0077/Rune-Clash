@@ -1,5 +1,6 @@
 import './screens.css'
-import { RIVALS, type Rival } from '../rules/ladder.ts'
+import { codeIn } from '../friend.ts'
+import { RIVALS } from '../rules/ladder.ts'
 import { GLYPHS } from '../rules/rune.ts'
 import { spellOf, type SpellType } from '../rules/spells.ts'
 import type { Next, Progress, Screens, Settings } from '../types.ts'
@@ -23,7 +24,7 @@ const LOOKS: Record<string, [string, string, string]> = {
   isaura: ['M16 47C30 38 70 38 84 47C75 40 78 20 90 5C70 6 58 17 50 30C42 17 30 6 10 5C22 20 25 40 16 47Z', '#b03048', '#ff9a4e'],
   vesper: ['M2 47C24 34 34 36 38 32L51 0L62 32C66 36 76 34 98 47C74 52 26 52 2 47Z', '#33408f', '#c9a2ff'],
 }
-const bust = ({ id }: Rival, unknown = false) => {
+const bust = ({ id }: { id: string }, unknown = false) => {
   const [hat, coat, eyes] = LOOKS[id] ?? LOOKS.vesper
   const [cloth, glow] = unknown ? ['#0c0820', '#54447f'] : [coat, eyes]
   return `
@@ -135,7 +136,7 @@ const SETTINGS = `
 const ENDINGS = {
   win: { word: 'Victory', line: (name: string) => `${name} is beaten.` },
   lose: { word: 'Defeat', line: (name: string) => `${name} wins this one.` },
-  draw: { word: 'Draw', line: (name: string) => `You and ${name} fell together.` },
+  draw: { word: 'Draw', line: (name: string) => `${name} fell together with you.` },
 }
 const ENDING_ART = {
   win: `<svg viewBox="-300 -150 600 300" aria-hidden="true"><path class="rc-rays" fill="#e8b04a" stroke="#0c0820" stroke-width="5" stroke-linejoin="round" d="${Array.from({ length: 24 }, (_, i) => {
@@ -281,8 +282,11 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     onLeave()
   })
 
-  /** Show a full screen until one of its choices is made. The chosen button may also sit in the rivals dialog. */
-  function ask(name: string, label: string, html: string): Promise<string> {
+  /**
+   * Show a full screen until one of its choices is made. The chosen button may also sit in the rivals dialog.
+   * until can take the screen down before that: then its reason is the answer.
+   */
+  function ask(name: string, label: string, html: string, until?: AbortSignal): Promise<string> {
     const el = document.createElement('section')
     el.className = `rc-screen rc-${name}`
     el.setAttribute('aria-label', label)
@@ -291,26 +295,35 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     el.querySelector<HTMLElement>('[data-first]')!.focus({ preventScroll: true })
     return new Promise((resolve) => {
       const done = new AbortController()
+      let reading = Promise.resolve()
+      const answer = (choice: string) => {
+        done.abort()
+        closeAll()
+        el.remove()
+        resolve(choice)
+      }
+      until?.addEventListener('abort', () => reading.then(() => { if (!done.signal.aborted) answer(until.reason) }), { signal: done.signal })
       root.addEventListener('click', async (event) => {
         const button = (event.target as Element).closest<HTMLElement>('[data-choice]')
         if (!button) return
         if (button.dataset.choice === 'book') {
           el.hidden = true
-          await openBook()
+          await (reading = openBook())
           el.hidden = false
           button.focus({ preventScroll: true })
           return
         }
-        done.abort()
-        closeAll()
-        el.remove()
-        resolve(button.dataset.choice!)
+        answer(button.dataset.choice!)
       }, { signal: done.signal })
     })
   }
   const button = (attributes: string, text: string, main = false) =>
     `<button type="button" class="rc-button ${main ? 'rc-main' : ''}" ${attributes}>${text}</button>`
 
+  const brings = (book: string[]) => book.map(spellOf).map((s) => `
+    <li class="rc-${s.type}">${icon(TYPE_ICON[s.type], 'rc-type')}<div><strong>${s.name}</strong><span><b>${s.weight === 'grand' ? `Grand ${s.type}` : cap(s.type)}</b><i>${s.weave.map((e) => icon(ELEMENT_ICON[e], '', ELEMENT_COLOR[e])).join('')}</i></span></div></li>`).join('')
+
+  let together = false
   function drawClimb(beaten: number): void {
     rivals.querySelector('ol')!.innerHTML = RIVALS.map((r, i) => {
       const state = i < beaten ? 'beaten' : i === beaten ? 'next' : 'locked'
@@ -325,49 +338,117 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
   return {
     settings,
     get paused() {
-      return !pauseButton.hidden && isOpen()
+      return !pauseButton.hidden && !together && isOpen()
     },
     async menu({ beaten }: Progress) {
       drawClimb(beaten)
       const next = RIVALS.at(beaten)
-      const helpButton = button('data-open="help"', beaten ? 'How to play' : 'New here? How to play')
       const id = await ask('title', 'Runeclash', `
         <h1>${LOGO}</h1>
         <div class="rc-list">
           <button type="button" class="rc-fight" data-first ${next ? `data-choice="${next.id}"` : 'data-open="rivals"'}>
             ${next ? bust(next) : icon(TYPE_ICON.strike)}<strong>Fight</strong> <span>${next ? next.name : 'Choose any rival'}</span></button>
-          ${beaten ? '' : helpButton}
+          ${button('data-choice="friend"', 'Duel a friend')}
           <div class="rc-pair">
             ${button('data-open="rivals"', 'Rivals')}${button('data-choice="book"', 'Grimoire')}
-            ${beaten ? helpButton : ''}${button('data-open="settings"', 'Settings')}
+            ${button('data-open="help"', 'How to play')}${button('data-open="settings"', 'Settings')}
           </div>
         </div>`)
-      return RIVALS.find((r) => r.id === id)!
+      return id === 'friend' ? id : RIVALS.find((r) => r.id === id)!
+    },
+    lobby(friend, code, invited) {
+      const done = new AbortController()
+      const asked = ask('lobby', 'Duel a friend', `
+        <h1>Duel a friend</h1>
+        <div class="rc-panel">
+          ${invited ? `<p>You are joining duel <b class="rc-code">${code}</b></p>` : `
+          <label>Send your friend this link<input class="rc-link" readonly></label>
+          ${button('data-copy data-first', 'Copy the link', true)}
+          <p class="rc-local" hidden>This link only works on this computer. To let others on your Wi-Fi in, start the game with <b>npm run play</b>.</p>
+          <p>or tell them the code <b class="rc-code">${code}</b></p>`}
+          <p class="rc-status" role="status"></p>
+        </div>
+        ${invited ? '' : `
+        <form class="rc-panel"><label>Did a friend send you a code?<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"></label>
+          <button class="rc-button">Join</button><p class="rc-wrong" role="alert"></p></form>`}
+        <div class="rc-list">${button(`data-choice="back" ${invited ? 'data-first' : ''}`, 'Back')}</div>`, done.signal)
+      const el = root.querySelector('.rc-lobby')!
+      const link = el.querySelector<HTMLInputElement>('.rc-link')
+      friend.changed = () => {
+        if (friend.theirs || friend.over.aborted) return done.abort('')
+        el.querySelector('.rc-status')!.textContent = friend.status
+        if (!link) return
+        link.value = `${friend.home ?? location.origin}${location.pathname}#duel=${code}`
+        el.querySelector<HTMLElement>('.rc-local')!.hidden = friend.home !== null
+      }
+      friend.changed()
+      el.querySelector('[data-copy]')?.addEventListener('click', async ({ currentTarget }) => {
+        const copy = currentTarget as HTMLButtonElement
+        // Phones share it straight into a chat. Browsers offer neither this nor the clipboard on a plain Wi-Fi address.
+        if (navigator.share && matchMedia('(pointer: coarse)').matches) return navigator.share({ title: 'Runeclash', text: 'Duel me!', url: link!.value }).catch(() => {})
+        link!.select()
+        const copied = await (navigator.clipboard?.writeText(link!.value).then(() => true, () => false) ?? document.execCommand('copy'))
+        copy.textContent = copied ? 'Copied' : 'Copy the marked link above'
+      })
+      el.querySelector('form')?.addEventListener('submit', (event) => {
+        event.preventDefault()
+        const other = codeIn(el.querySelector<HTMLInputElement>('[name="code"]')!.value)
+        if (other && other !== code) done.abort(other)
+        else el.querySelector('.rc-wrong')!.textContent = other ? 'That is your own code.' : 'A code has five letters or digits. It never has I, O, 0 or 1.'
+      })
+      return asked
+    },
+    meet(friend, progress) {
+      const done = new AbortController()
+      const asked = ask('versus rc-friendly', 'Your friend is here', `
+        <div class="rc-intro">${bust({ id: 'friend' })}<div><h1>Your friend</h1><p role="status"></p></div></div>
+        <div class="rc-brings"><h2>What they bring</h2><ul></ul></div>
+        <div class="rc-list">${button('data-ready data-first', 'Ready', true)}${button('data-choice="book"', 'Change pages')}${button('data-open="help"', 'How to play')}${button('data-choice="back"', 'Leave')}</div>`, done.signal)
+      const el = root.querySelector('.rc-friendly')!
+      const ready = el.querySelector<HTMLButtonElement>('[data-ready]')!
+      let shown = ''
+      friend.changed = () => {
+        if (friend.over.aborted || friend.duel) return done.abort('')
+        const theirs = friend.theirs!
+        el.querySelector('.rc-intro p')!.textContent = theirs.ready ? 'Ready, and waiting for you.' : 'Still choosing their pages.'
+        if (shown !== theirs.book.join()) el.querySelector('ul')!.innerHTML = brings(theirs.book)
+        shown = theirs.book.join()
+      }
+      friend.changed()
+      ready.addEventListener('click', () => {
+        ready.textContent = 'Waiting…'
+        ready.disabled = el.querySelector<HTMLButtonElement>('[data-choice="book"]')!.disabled = true
+        friend.show({ book: progress.equipped, ready: true })
+      })
+      return asked
+    },
+    async notice(text) {
+      await ask('notice', text, `<p class="rc-line" role="alert">${text}</p><div class="rc-list">${button('data-choice="ok" data-first', 'Back to the title', true)}</div>`)
     },
     async versus(rival) {
       await ask('versus', `Your rival: ${rival.name}`, `
         <div class="rc-intro">${bust(rival)}<div><h1>${rival.name}</h1><p>${rival.line}</p></div></div>
         <div class="rc-brings">
           <h2>What to expect</h2>
-          <ul>${rival.book.map(spellOf).map((s) => `
-            <li class="rc-${s.type}">${icon(TYPE_ICON[s.type], 'rc-type')}<div><strong>${s.name}</strong><span><b>${s.weight === 'grand' ? `Grand ${s.type}` : cap(s.type)}</b><i>${s.weave.map((e) => icon(ELEMENT_ICON[e], '', ELEMENT_COLOR[e])).join('')}</i></span></div></li>`).join('')}
-          </ul>
+          <ul>${brings(rival.book)}</ul>
         </div>
         <div class="rc-list">${button('data-choice="duel" data-first', 'Duel', true)}${button('data-choice="book"', 'Change pages')}</div>`)
     },
-    async result(outcome, rival, { seconds, parries, perfects }) {
+    async result(outcome, name, { seconds, parries, perfects }, withFriend) {
       const { word, line } = ENDINGS[outcome]
       const fact = (value: string | number, name: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`
-      const again = (main: boolean) => button(`data-choice="again" ${main ? 'data-first' : ''}`, main ? 'Try again' : 'Fight again', main)
+      const again = (main: boolean) => button(`data-choice="again" ${main ? 'data-first' : ''}`, main && !withFriend ? 'Try again' : 'Fight again', main)
       const on = (main: boolean) => button(`data-choice="ladder" ${main ? 'data-first' : ''}`, main ? 'Continue' : 'Back to the title', main)
       return (await ask(`result rc-${outcome}`, word, `
         <div class="rc-ending">${ENDING_ART[outcome]}<h1>${word}</h1></div>
-        <p class="rc-line">${line(rival.name)}</p>
+        <p class="rc-line">${line(name)}</p>
         <dl class="rc-facts">${fact(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, 'Time')}${fact(parries, 'Parries')}${fact(perfects, 'Perfect runes')}</dl>
-        <div class="rc-list">${outcome === 'win' ? on(true) + again(false) : again(true) + on(false)}</div>`)) as Next
+        <div class="rc-list">${outcome === 'win' && !withFriend ? on(true) + again(false) : again(true) + on(false)}</div>`)) as Next
     },
-    inDuel(on, leaving) {
+    inDuel(on, leaving, shared = false) {
       closeAll()
+      together = shared
+      pause.querySelector('h2')!.textContent = shared ? 'The duel goes on' : 'Paused'
       pauseButton.hidden = !on
       onLeave = leaving
     },
