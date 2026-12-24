@@ -1,3 +1,6 @@
 node_modules
 dist
 *.log
+# Installed by the skills tool; skills-lock.json records what to restore
+.agents
+.claude/skills
