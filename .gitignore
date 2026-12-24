@@ -4,3 +4,4 @@ dist
 # Installed by the skills tool; skills-lock.json records what to restore
 .agents
 .claude/skills
+.vitest

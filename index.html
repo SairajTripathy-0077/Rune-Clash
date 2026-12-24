@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0820">
+<title>Spell Duel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230c0820'/%3E%3Cpath d='M32 5c2 12 9 14 9 23 4-1 6-4 7-7 8 11 10 37-16 38C8 58 9 36 20 26c1 6 3 8 6 8-3-11 4-17 6-29z' fill='%23ff7a2e' stroke='%23e8b04a' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0820; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #hud { position: fixed; inset: 0; }
+  #boot { position: fixed; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 20px; background: #0c0820; color: #f2e6cf; font: italic 20px Georgia, serif; transition: opacity .6s; }
+  #boot.done { opacity: 0; pointer-events: none; }
+  #boot svg { width: 104px; height: 104px; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  #boot path { stroke-dasharray: 100; animation: trace 2.2s cubic-bezier(.6, 0, .3, 1) infinite; }
+  @keyframes trace { 0% { stroke-dashoffset: 100; opacity: 1; } 65%, 80% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #boot path { animation: none; stroke-dasharray: none; } }
+  noscript { position: fixed; inset: 0; z-index: 6; display: grid; place-content: center; padding: 24px; text-align: center; background: #0c0820; color: #f2e6cf; font: 20px Georgia, serif; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud"></div>
+<div id="boot" role="status">
+  <svg viewBox="100 40 800 900" aria-hidden="true">
+    <path pathLength="100" stroke="#ff7a2e" stroke-width="44" d="M330 890C230 830 150 760 170 680S210 530 250 450 420 380 430 280 440 130 470 90C500 130 575 180 600 260S580 420 620 430 705 380 740 330C800 400 850 480 830 560S830 700 800 760 710 850 660 890"/>
+  </svg>
+  <span>Kindling the arena</span>
+</div>
+<noscript>This duel needs JavaScript. Turn it on, then reload the page.</noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
