@@ -98,7 +98,7 @@ test('wards: the wall returns, the shell burns, the tide heals, and each runs ou
   const shell = run([['ember'], ['magma-shell']], [{ 20: cast() }, { 1: cast() }])
   expect(shell.find('status', 0)[0].status).toBe('burn')
   const tide = run([['ember'], ['healing-tide']], [{}, { 1: cast() }], 400, (f) => { f.fighters[1].health = 50 })
-  expect(tide.fight.fighters[1].health).toBe(62)
+  expect(tide.fight.fighters[1].health).toBe(58)
   expect(tide.find('wardEnd', 1)[0]).toMatchObject({ broken: false })
 })
 

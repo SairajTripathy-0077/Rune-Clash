@@ -74,7 +74,9 @@ export const PAGES = 6
 export const FULL = 100 * RATE
 /** Ticks after raising the guard in which it throws strikes back. Shorter with every return in a rally. */
 export const PARRY = 13
-const MANA_RATE = 11
+/** Sixtieths of a point per tick. */
+export const MANA_RATE = 11
+const HEAL = 8
 const GUARD_COST = 14
 const GUARD_RATE = 22
 const GUARD_GAP = 18
@@ -108,14 +110,16 @@ export function step(fight: Fight, inputs: readonly [Input, Input]): FightEvent[
   const now = ++fight.tick
   for (const side of SIDES) act(fight, side, inputs[side], events)
   for (const side of SIDES) release(fight, side, events)
-  collide(fight, events)
-  // Everything due this tick lands together, whoever is listed first.
-  const due = fight.shots.filter((s) => s.lands <= now)
-  fight.shots = fight.shots.filter((s) => s.lands > now)
-  for (const shot of due) land(fight, shot, events)
+  if (fight.shots.length) {
+    collide(fight, events)
+    // Everything due this tick lands together, whoever is listed first.
+    const due = fight.shots.filter((s) => s.lands <= now)
+    if (due.length) fight.shots = fight.shots.filter((s) => s.lands > now)
+    for (const shot of due) land(fight, shot, events)
+  }
   for (const side of SIDES) endure(fight, side, events)
 
-  const [a, b] = fight.fighters.map((f) => f.health === 0)
+  const a = fight.fighters[0].health === 0, b = fight.fighters[1].health === 0
   if (a || b) {
     fight.outcome = a && b ? 'draw' : a ? 1 : 0
     events.push({ type: 'outcome', outcome: fight.outcome })
@@ -171,7 +175,7 @@ function release(fight: Fight, side: Side, events: FightEvent[]): void {
     if (f.ward) events.push({ type: 'wardEnd', side, broken: false })
     f.ward = { spell: spell.id, tier: casting.tier, left: power, until: now + spell.flight }
     events.push({ type: 'ward', side, spell, tier: casting.tier })
-    if (spell.extra === 'heal') heal(f, side, percent(12, POWER_PERCENT[casting.tier]), events)
+    if (spell.extra === 'heal') heal(f, side, percent(HEAL, POWER_PERCENT[casting.tier]), events)
     casting.left = 0
   } else {
     casting.left--
@@ -191,6 +195,7 @@ function release(fight: Fight, side: Side, events: FightEvent[]): void {
 /** Strikes flying at each other meet when their distances add up to the whole way. */
 function collide(fight: Fight, events: FightEvent[]): void {
   const now = fight.tick
+  if (!fight.shots.some((s) => s.side === 0) || !fight.shots.some((s) => s.side === 1)) return
   const flying = (side: Side) => fight.shots.filter((s) => s.side === side && spellOf(s.spell).lane === 'air')
   for (const a of flying(0)) {
     for (const b of flying(1)) {

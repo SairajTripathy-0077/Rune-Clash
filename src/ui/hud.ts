@@ -166,7 +166,7 @@ export function createHud(root: HTMLElement): Hud {
     const [dx, dy] = [[0, 8], [56, -4], [-56, -4], [28, 46]][popped[side]++ % 4]
     const el = add(pops, `pop ${cls}`, `<b>${html}</b>`)
     el.style.fontSize = `${size}px`
-    el.style.transform = `translate(${Math.round(at.x + dx)}px, ${Math.round(at.y + dy + (side ? 56 : 0))}px)` // the rival's are lower, clear of the spell name above their head
+    el.style.transform = `translate(${Math.round(at.x + dx)}px, ${Math.round(at.y + dy + (side ? height * 0.078 : 0))}px)` // the rival's are lower, clear of the spell name above their head
     setTimeout(() => el.remove(), 800)
   }
 

@@ -1,5 +1,5 @@
 // The computer's mage. It sees what a player sees, a moment late, and acts through the same inputs.
-import { FULL, other, type Fight, type Fighter, type Input, type Side } from './fight.ts'
+import { FULL, MANA_RATE, other, type Fight, type Fighter, type Input, type Side } from './fight.ts'
 import type { Tier } from './rune.ts'
 import { RATE, spellOf, type Spell, type Weight } from './spells.ts'
 
@@ -41,8 +41,6 @@ export const EVEN: Style = {
 }
 
 const DRAW: Record<Weight, number> = { quick: 0.4 * RATE, normal: 0.8 * RATE, grand: 1.4 * RATE }
-/** Mana gained per tick, as in fight.ts. */
-const MANA_RATE = 11
 
 export function createRival(style: Style, seed: number): (fight: Fight, side: Side) => Input {
   let state = seed | 0
