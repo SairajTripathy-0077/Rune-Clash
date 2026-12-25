@@ -2,8 +2,8 @@ import type { Server } from 'node:http'
 import { defineConfig } from 'vite'
 import { relay } from './server/relay.ts'
 
-// Render runs the relay apart from the game (render.yaml). Better no new version than one whose online duels can't connect.
-if (process.env.RENDER && !process.env.VITE_RELAY) throw new Error('VITE_RELAY is missing. Set it to the address of the relay, such as https://runeclash-relay.onrender.com')
+// A static site on Render can't run the relay itself. render.yaml passes on where it is; without that, this is where it should be.
+if (process.env.RENDER_SERVICE_TYPE === 'static') process.env.VITE_RELAY ||= 'https://runeclash-relay.onrender.com'
 
 export default defineConfig({
   // Two players must run the same rules: src/friend.ts compares this.
