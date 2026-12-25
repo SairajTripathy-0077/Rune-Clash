@@ -21,6 +21,13 @@ const LOW_HEALTH = 0.3
 /** Seconds without word from the friend before the player is told. */
 const STALLED = 0.5
 
+declare global {
+  /** The visitor counter from index.html. Missing when it is blocked or still loading. */
+  interface Window { goatcounter?: { count?(what: { path: string; event: true }): void } }
+}
+/** Tells the counter that something happened. It counts people, not how often they did it. */
+const count = (...events: string[]) => { for (const path of events) window.goatcounter?.count?.({ path, event: true }) }
+
 async function start(): Promise<void> {
   wakeRelay()
   const root = document.querySelector<HTMLElement>('#hud')!
@@ -83,6 +90,7 @@ async function start(): Promise<void> {
     const fight = newFight([progress.equipped, foe.book])
     const think = createRival(foe.style, Math.floor(Math.random() * 2 ** 31))
     let owed = 0
+    count('duel', `duel-${foe.id}`)
     const played = await play(foe.name, (read, show) => {
       // A fixed step keeps every computer's fight identical, whatever its frame rate.
       owed += clock.dt * RATE
@@ -90,6 +98,7 @@ async function start(): Promise<void> {
       return fight
     })
     if (!played) return 'left'
+    if (played.outcome === 'win') count(`beat-${foe.id}`)
     const next = await screens.result(played.outcome, foe.name, played.facts, false)
     if (played.outcome === 'win') await reward(foe)
     return next
@@ -115,6 +124,7 @@ async function start(): Promise<void> {
       if (await screens.meet(friend, progress)) break
       if (!friend.duel) continue
       const { advance } = friend
+      count('duel', 'duel-friend')
       const played = await play('Friend', (read, show) => advance(clock.realDt * RATE, read, show))
       if (!played || (await screens.result(played.outcome, 'Your friend', played.facts, true)) === 'ladder') break
     }
