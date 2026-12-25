@@ -9,7 +9,7 @@ const stage = await createStage(document.querySelector('canvas')!)
 const player = await createMage('player')
 player.root.position.x = PLAYER_X
 player.root.rotation.y = Math.PI / 2
-const rival = await createMage('rival')
+const rival = await createMage('friend')
 rival.root.position.x = RIVAL_X
 rival.root.rotation.y = -Math.PI / 2
 stage.scene.add(player.root, rival.root)
@@ -18,6 +18,8 @@ ball.position.set(PLAYER_X + 0.7, 1.4, 0)
 ball.visible = false
 stage.scene.add(ball)
 const orange = new THREE.Color(0xff7a26)
+stage.shot('fight')
+await stage.warm()
 
 const timer = new THREE.Timer()
 stage.renderer.setAnimationLoop(() => {
@@ -29,8 +31,8 @@ stage.renderer.setAnimationLoop(() => {
   stage.render()
 })
 
-/** Feed the governor a steady frame time per level and list the ratios it settles through. */
-function governorCheck(start: number, msAt: (ratio: number) => number, seconds: number): number[] {
+/** Feed the governor a steady frame time per ratio and list the ratios it settles through. */
+function governorCheck(start: number, msAt: (ratio: number) => number, seconds: number) {
   const g = createGovernor(start)
   const seen = [g.ratio]
   for (let t = 0; t < seconds;) {
@@ -39,7 +41,7 @@ function governorCheck(start: number, msAt: (ratio: number) => number, seconds: 
     t += s
     if (g.ratio !== seen.at(-1)) seen.push(g.ratio)
   }
-  return seen.map((r) => +r.toFixed(3))
+  return { ratios: seen.map((r) => +r.toFixed(3)), struggling: g.struggling }
 }
 
 Object.assign(window, {
@@ -52,13 +54,10 @@ Object.assign(window, {
   })),
   async fire(seconds = 0.8) {
     ball.visible = true
-    stage.track(ball)
     await tween(seconds, (t) => {
       ball.position.x = PLAYER_X + 0.7 + (RIVAL_X - PLAYER_X - 1) * t
     })
     ball.visible = false
-    stage.shot('impact')
-    stage.track(null)
     stage.shake(0.9)
     hitStop(0.12)
   },

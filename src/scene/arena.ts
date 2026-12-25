@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu'
-import { atan, attribute, mix, positionLocal, sin, texture, uniform, vec3 } from 'three/tsl'
+import { Fn, If, atan, attribute, fwidth, mix, normalLocal, positionLocal, renderGroup, sin, smoothstep, texture, uniform, varying, vec2, vec3 } from 'three/tsl'
 import type { Arena } from '../types.ts'
 import { clock } from './clock.ts'
-import { glowMaterial, join, part, toonMaterial } from './toon.ts'
+import { MOON, glowMaterial, graded, inkMaterial, join, magicLight, moonLight, part, softLight } from './toon.ts'
 
 type Geo = THREE.BufferGeometry
 type Flat = [x: number, z: number]
+type Vec3 = THREE.Node<'vec3'>
 
 const STONE = [0x5a5b8c, 0x64639a, 0x545a90, 0x6d679c, 0x5c6698]
 const EDGE = new THREE.Color(0xb4bcf0)
@@ -534,53 +535,146 @@ function carve(joints: Flat[][]): THREE.CanvasTexture {
   stamp(small.canvas, '#0f0')
   stamp(g.canvas, '#00f', -3, 5) // away from the moon, where a groove catches its light
   const map = new THREE.CanvasTexture(out.canvas)
-  map.anisotropy = 8
+  map.anisotropy = 4
   return map
 }
 
-export function createArena(): Arena {
+// Moonlight falls straight along this slope: metres moved sideways for each metre down.
+const SLOPE = { x: MOON.x / MOON.y, z: MOON.z / MOON.y }
+const SHADE_SPAN = 10
+const NO_SHADE = -0.3
+
+/**
+ * Red: the height of whatever blocks the moon, for each spot on the floor. Anything lower on the same moonbeam lies in its shadow.
+ * Green: how much of the spot itself is shaded, softened a little so that shadows on the floor get smooth edges.
+ */
+function castShade(geometry: Geo): THREE.DataTexture {
+  const size = 1024
+  const heights = new Float32Array(size * size).fill(NO_SHADE)
+  const { position } = geometry.attributes
+  const index = geometry.index!
+  const [px, py, h] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+  for (let t = 0; t < index.count; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const v = index.getX(t + k)
+      h[k] = position.getY(v)
+      px[k] = ((position.getX(v) - SLOPE.x * h[k]) / SHADE_SPAN * 0.5 + 0.5) * size - 0.5
+      py[k] = ((position.getZ(v) - SLOPE.z * h[k]) / SHADE_SPAN * 0.5 + 0.5) * size - 0.5
+    }
+    const area = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0])
+    if (Math.abs(area) < 1e-6) continue
+    const [right, bottom] = [Math.min(size - 1, Math.max(...px)), Math.min(size - 1, Math.max(...py))]
+    for (let y = Math.max(0, Math.ceil(Math.min(...py))); y <= bottom; y++) {
+      for (let x = Math.max(0, Math.ceil(Math.min(...px))); x <= right; x++) {
+        const b = ((x - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (y - py[0])) / area
+        const c = ((px[1] - px[0]) * (y - py[0]) - (x - px[0]) * (py[1] - py[0])) / area
+        if (b < 0 || c < 0 || b + c > 1) continue
+        const i = y * size + x
+        heights[i] = Math.max(heights[i], h[0] + (h[1] - h[0]) * b + (h[2] - h[0]) * c)
+      }
+    }
+  }
+  const { toHalfFloat } = THREE.DataUtils
+  const EMPTY = toHalfFloat(NO_SHADE)
+  const covered = Float32Array.from(heights, (height) => (height > 0.05 ? 1 / 9 : 0))
+  const across = covered.map((c, i) => c + (covered[i - 1] ?? 0) + (covered[i + 1] ?? 0))
+  const data = new Uint16Array(size * size * 2)
+  for (let i = 0; i < across.length; i++) {
+    data[i * 2] = heights[i] === NO_SHADE ? EMPTY : toHalfFloat(heights[i])
+    const shaded = across[i] + (across[i - size] ?? 0) + (across[i + size] ?? 0)
+    if (shaded > 0) data[i * 2 + 1] = toHalfFloat(shaded)
+  }
+  const map = new THREE.DataTexture(data, size, size, THREE.RGFormat, THREE.HalfFloatType)
+  map.minFilter = map.magFilter = THREE.LinearFilter
+  map.needsUpdate = true
+  return map
+}
+
+/** One flat normal per triangle. The welded original stays in use for the ink, which needs smooth ones. */
+function facets(geometry: Geo): Geo {
+  const flat = geometry.toNonIndexed()
+  flat.computeVertexNormals()
+  return flat
+}
+
+export function createArena(): Arena & { moonOnFloor: THREE.Node<'float'>; scenery: THREE.Mesh[]; shining: boolean } {
   seed = 20
   const root = new THREE.Group()
-  const time = uniform(0)
-  const add = (geometry: Geo, material: THREE.Material, cast: boolean, receive: boolean) => {
+  const time = uniform(0).setGroup(renderGroup)
+  const add = (geometry: Geo, material: THREE.Material, order: number) => {
     const mesh = new THREE.Mesh(geometry, material)
-    mesh.castShadow = cast
-    mesh.receiveShadow = receive
+    mesh.renderOrder = order // after the mages: what they hide is never shaded
     root.add(mesh)
     return mesh
   }
 
-  const stone = toonMaterial({ flat: true })
   const floor = buildFloor()
   const ruins = buildRuins()
-  add(floor.geometry, stone, false, true)
-  add(buildUnderside(), stone, false, false)
-  add(ruins.geometry, stone, true, true)
+  // Built in this order, before the runes: all of them draw from one seeded sequence, which decides where the rocks float.
+  const standing = join([ruins.geometry, buildUnderside()])
+  const drift = buildDrift(ruins.adrift)
+  const heights = castShade(ruins.geometry)
+  const blocking = (at: Vec3) => texture(heights, varying(at.xz.sub(vec2(SLOPE.x, SLOPE.z).mul(at.y)).div(SHADE_SPAN * 2).add(0.5)))
+  // 1 in moonlight, 0 in the shadow of the ruins.
+  const moonOnFloor = smoothstep(0.42, 0.58, blocking(positionLocal).g).oneMinus()
+  const outside = positionLocal.add(normalLocal.mul(0.06)) // or stones would shade themselves
+  const gap = varying(outside.y).sub(blocking(outside).r).toVar()
+  const moonOnRuins = gap.div(fwidth(gap).max(1e-4)).add(0.5).clamp()
+  const albedo = attribute<'vec3'>('color', 'vec3')
+  /** Stone never turns, so all of its light is worked out and graded per corner instead of per pixel. */
+  const stone = (moon: THREE.Node<'float'> | null, change = (c: Vec3): Vec3 => c) => {
+    const material = new THREE.MeshBasicNodeMaterial()
+    material.userData.finished = true
+    const magic = albedo.mul(magicLight(normalLocal)).toVar()
+    const squared = (light: Vec3) => { const c = graded(albedo.mul(light)); return varying(c.mul(c).add(magic)) }
+    const soft = softLight(normalLocal), full = squared(soft.add(moonLight(normalLocal)))
+    material.colorNode = change(moon ? mix(squared(soft), full, moon) : full)
+    return material
+  }
 
-  const adrift = toonMaterial({ flat: true })
-  const sway = attribute<'vec4'>('sway', 'vec4')
-  adrift.positionNode = positionLocal.add(sway.xyz.mul(sin(time.mul(attribute<'float'>('rate', 'float')).add(sway.w))))
-  add(buildDrift(ruins.adrift), adrift, false, false)
-
-  add(place(part(new THREE.OctahedronGeometry(0.1).scale(1, 1.5, 1), 0), LANTERN.x, LANTERN.y, LANTERN.z), glowMaterial(0x6fc0ff, 1.7), false, false)
-
-  const amount = uniform(0)
-  const tint = uniform(new THREE.Color(0x6f9cff))
-  const runes = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false })
-  const carved = texture(carve(floor.joints))
+  // Carved runes. Colours are squared screen colours, as in stone().
+  const amount = uniform(0).setGroup(renderGroup)
+  const tint = uniform(new THREE.Color(0x6f9cff)).setGroup(renderGroup)
+  const inGlow = uniform(0).setGroup(renderGroup)
+  const carved = texture(carve(floor.joints), varying(vec2(positionLocal.x, positionLocal.z.negate()).div(RUNE_RADIUS * 2).add(0.5)))
   const wave = sin(atan(positionLocal.z, positionLocal.x).mul(3).add(positionLocal.xz.length().mul(1.4)).sub(time.mul(1.6))).mul(0.18).add(0.92)
-  const heat = amount.mul(wave)
-  const lip = carved.b.mul(carved.r.oneMinus())
-  const resting = mix(vec3(0.045, 0.045, 0.16), vec3(0.42, 0.5, 0.95), lip)
-  runes.colorNode = mix(resting, tint.mul(carved.r.mul(2.6).add(0.55)), heat.min(1))
-  runes.opacityNode = mix(carved.r.mul(0.72).max(lip.mul(0.4)), carved.r.max(carved.g.mul(0.85)), heat.min(1))
-  const circle = add(new THREE.PlaneGeometry(RUNE_RADIUS * 2, RUNE_RADIUS * 2).rotateX(-Math.PI / 2), runes, false, false)
-  circle.position.y = 0.012
+  const heat = varying(amount.mul(wave).min(1))
+  const engrave = (rock: Vec3): Vec3 => Fn(() => {
+    const lip = carved.b.mul(carved.r.oneMinus()).toVar()
+    const cold = mix(vec3(0.055, 0.058, 0.21), vec3(0.45, 0.53, 0.94), lip).toVar()
+    const line = carved.r.mul(0.72).max(lip.mul(0.4)).toVar()
+    const result = mix(rock, cold, line).toVar()
+    If(amount.greaterThan(0.004), () => {
+      const hot = tint.mul(carved.r.mul(2.6).add(0.55)).toVar()
+      const shine = hot.div(hot.r.max(hot.g).max(hot.b).max(1))
+      result.assign(mix(rock, mix(cold, shine, heat), mix(line, carved.r.max(carved.g.mul(0.85)), heat)))
+      result.addAssign(hot.mul(carved.r).mul(heat).mul(inGlow))
+    })
+    return result as Vec3
+  })()
 
+  const sway = attribute<'vec4'>('sway', 'vec4')
+  const swaying = positionLocal.add(sway.xyz.mul(sin(time.mul(attribute<'float'>('rate', 'float')).add(sway.w))))
+  const adrift = stone(null)
+  adrift.positionNode = swaying
+  const paving = add(facets(floor.geometry), stone(moonOnFloor, engrave), 2)
+  const scenery = [add(facets(standing), stone(moonOnRuins), 1), paving, add(facets(drift), adrift, 3)]
+  for (const mesh of [add(join([standing, floor.geometry]), inkMaterial(), 4), add(drift, inkMaterial(swaying), 5)]) mesh.layers.set(1)
+  add(place(part(new THREE.OctahedronGeometry(0.1).scale(1, 1.5, 1), 0), LANTERN.x, LANTERN.y, LANTERN.z), glowMaterial(0x6fc0ff, 1.7), 1)
+
+  root.traverse((o) => { o.matrixAutoUpdate = false }) // none of it ever moves
   return {
     root,
+    moonOnFloor,
+    scenery,
+    get shining() { return inGlow.value > 0 },
+    /** The glow pass is being drawn: only the runes may shine. */
+    set shining(on: boolean) { inGlow.value = on ? 1.6 : 0 },
     glow(value, color) {
       amount.value = value
+      // The glow pass skips the scenery in a fight, but not runes that shine.
+      if (value > 0.05) paving.layers.enable(0)
+      else paving.layers.disable(0)
       if (color) tint.value.copy(color)
     },
     update() {

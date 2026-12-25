@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu'
 import {
   Fn, If, atan, cameraPosition, color, dot, float, floor, fract, fwidth, interleavedGradientNoise, length, log2, max, min, mix,
-  normalize, positionWorld, screenCoordinate, sin, smoothstep, texture, uniform, vec2, vec3, vec4,
+  normalize, positionWorld, renderGroup, screenCoordinate, sin, smoothstep, texture, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl'
 import { clock } from './clock.ts'
-import { MOON } from './toon.ts'
+import { MOON, graded } from './toon.ts'
 
 type Float = THREE.Node<'float'>
 type Vec3 = THREE.Node<'vec3'>
@@ -161,10 +161,10 @@ const FIRST_ROW = 0.022
 
 const constant = (v: THREE.Vector3) => vec3(v.x, v.y, v.z)
 
-function skyColor() {
+/** time: the drift of the clouds, in seconds. */
+function skyColor(time: Float) {
   const clouds = bakeClouds()
   const moonFace = bakeMoon()
-  const time = uniform(0).onRenderUpdate(() => clock.time)
   const right = new THREE.Vector3(0, 1, 0).cross(MOON).normalize().negate()
   const up = right.clone().cross(MOON).normalize()
   const moonFlat = new THREE.Vector2(MOON.x, MOON.z).normalize()
@@ -287,17 +287,126 @@ function skyColor() {
       result.assign(mix(result, color(0x0b0926), smoothstep(0.6, 2.5, down)))
     })
 
-    // Dither, or the dark gradient shows bands.
-    return result.add(interleavedGradientNoise(screenCoordinate.xy).sub(0.5).div(700)) as Vec3
+    return result as Vec3
   })()
 }
 
-/** Night sky, moon and cloud sea. Drawn after opaque objects, so hidden pixels cost nothing. */
-export function createSky(): THREE.Mesh {
+/** Dither, or the dark gradient shows bands. */
+const grain = interleavedGradientNoise(screenCoordinate.xy).sub(0.5)
+
+function dome(colour: THREE.Node<'vec3'>): THREE.Mesh {
   const material = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false })
-  material.colorNode = skyColor()
+  material.colorNode = colour
   const sky = new THREE.Mesh(new THREE.SphereGeometry(90, 24, 12), material)
-  sky.renderOrder = 1000
+  sky.renderOrder = 1000 // after everything solid, so hidden pixels cost nothing
   sky.frustumCulled = false
   return sky
+}
+
+/** Night sky, moon and cloud sea, worked out for every pixel of every frame. Beautiful but slow. */
+export const createSky = (): THREE.Mesh => dome(skyColor(uniform(0).onRenderUpdate(() => clock.time)).add(grain.div(700)))
+
+/** A painting reaches this much further than the screen, so the camera can sway and shake inside it. */
+const REACH = 1.12
+type Painting = { target: THREE.RenderTarget; view: THREE.Matrix4 }
+
+/**
+ * The same sky from paintings. While the camera glides, a rough one is made for every frame. Once it rests, a fine one is made in
+ * strips over many frames and shown until the next is ready, which keeps clouds drifting and stars twinkling for almost nothing.
+ */
+export function createPaintedSky(renderer: THREE.WebGPURenderer) {
+  const time = uniform(0)
+  const room = new THREE.Scene()
+  room.add(dome(graded(skyColor(time)).add(grain.div(255))))
+  const eye = new THREE.PerspectiveCamera()
+  eye.coordinateSystem = renderer.coordinateSystem
+  const size = new THREE.Vector2(), corner = new THREE.Vector4(), toScreen = new THREE.Matrix4()
+  const painting = (): Painting => {
+    const target = new THREE.RenderTarget(1, 1, { depthBuffer: false })
+    return { target, view: new THREE.Matrix4() }
+  }
+  const rough = painting()
+  let fine = painting(), next = painting()
+  let shown = rough
+  let strip = -1
+  let strips = 1
+
+  const picture = texture(rough.target.texture)
+  const view = uniform(new THREE.Matrix4()).setGroup(renderGroup)
+  const spot = varying(view.mul(vec4(positionWorld.sub(cameraPosition), 1))) as unknown as THREE.Node<'vec4'>
+  const shade = picture.sample(spot.xy.div(spot.w).mul(vec2(0.5, -0.5)).add(0.5)).rgb
+  const mesh = dome(shade.mul(shade))
+  mesh.matrixAutoUpdate = false
+  ;(mesh.material as THREE.Material).userData.finished = true
+
+  /** Point the painter where the camera looks, reaching a little further. */
+  function aim(at: Painting, camera: THREE.PerspectiveCamera, scale: number, reach: number): void {
+    renderer.getDrawingBufferSize(size)
+    at.target.setSize(Math.ceil(size.x * scale * reach), Math.ceil(size.y * scale * reach))
+    eye.quaternion.copy(camera.quaternion)
+    eye.fov = THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * reach)) * 2
+    eye.aspect = camera.aspect
+    eye.updateProjectionMatrix()
+    eye.updateMatrixWorld()
+    at.view.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse)
+    time.value = clock.time
+  }
+
+  function paint(at: Painting): void {
+    renderer.setRenderTarget(at.target)
+    renderer.render(room, eye)
+    renderer.setRenderTarget(null)
+  }
+
+  /** How far the screen's corners reach across a painting: beyond 1 they leave it. */
+  function spread(at: Painting, camera: THREE.PerspectiveCamera): number {
+    toScreen.extractRotation(camera.matrixWorld).multiply(camera.projectionMatrixInverse).premultiply(at.view)
+    let far = 0
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      corner.set(x, y, 0.5, 1).applyMatrix4(toScreen)
+      far = corner.w > 0 ? Math.max(far, Math.abs(corner.x / corner.w), Math.abs(corner.y / corner.w)) : 9
+    }
+    return far
+  }
+
+  return {
+    mesh,
+    /** Call before drawing a frame. alive: keep the clouds drifting while the camera rests. free: this frame has time to paint. */
+    update(camera: THREE.PerspectiveCamera, alive: boolean, free: boolean): void {
+      camera.updateMatrixWorld()
+      if (shown === fine && spread(fine, camera) > 1.05) shown = rough
+      if (strip >= 0 && spread(next, camera) > 1.02) strip = -1 // it glides on: this one would come out wrong
+      if (strip < 0 && (shown === rough || alive)) {
+        aim(next, camera, 1, REACH)
+        strip = 0
+        strips = shown === rough ? 14 : 24
+      }
+      if (strip >= 0 && (free || shown === rough)) {
+        const { target } = next, { width, height } = target
+        const top = Math.floor((height * strip) / strips), bottom = Math.floor((height * ++strip) / strips)
+        // aim() may have moved the painter for the rough sky since the last strip.
+        eye.projectionMatrix.copy(next.view)
+        eye.projectionMatrixInverse.copy(next.view).invert()
+        eye.quaternion.identity()
+        eye.updateMatrixWorld()
+        target.scissorTest = true
+        target.scissor.set(0, top, width, bottom - top)
+        const { autoClear } = renderer
+        renderer.autoClear = false
+        paint(next)
+        renderer.autoClear = autoClear
+        if (strip === strips) {
+          strip = -1
+          ;[fine, next] = [next, fine]
+          shown = fine
+        }
+      }
+      if (shown === rough) {
+        aim(rough, camera, 0.5, 1)
+        paint(rough)
+      }
+      picture.value = shown.target.texture
+      view.value.copy(shown.view)
+    },
+  }
 }
