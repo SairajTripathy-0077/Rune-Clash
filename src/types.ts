@@ -50,6 +50,8 @@ export interface Mage {
   chest: Object3D
   /** hit plays once and returns to idle by itself. The other poses hold until changed. */
   pose(name: Pose): void
+  /** Become another mage: a file of public/models. */
+  wear(id: string): Promise<void>
   update(): void
 }
 

@@ -23,8 +23,9 @@ const STALLED = 0.5
 
 async function start(): Promise<void> {
   const root = document.querySelector<HTMLElement>('#hud')!
+  const progress = loadProgress()
   const [stage, player, rival] = await Promise.all([
-    createStage(document.querySelector<HTMLCanvasElement>('#view')!), createMage('player'), createMage('rival'),
+    createStage(document.querySelector<HTMLCanvasElement>('#view')!), createMage('player'), createMage((RIVALS.at(progress.beaten) ?? RIVALS[0]).id),
   ])
   const mages: [Mage, Mage] = [player, rival]
   player.root.position.x = PLAYER_X
@@ -33,7 +34,6 @@ async function start(): Promise<void> {
   rival.root.rotation.y = -Math.PI / 2
   stage.scene.add(player.root, rival.root)
 
-  const progress = loadProgress()
   /** At the other end of the line, while there is one. */
   let friend: Friend | null = null
   const vfx = createVfx(stage)
@@ -74,6 +74,7 @@ async function start(): Promise<void> {
   }
 
   async function duel(foe: Rival): Promise<Next | 'left'> {
+    await rival.wear(foe.id)
     for (const mage of mages) mage.pose('idle')
     stage.shot('fight')
     await screens.versus(foe) // the pages can still be changed here, and the book moves the camera
@@ -104,6 +105,7 @@ async function start(): Promise<void> {
       code = invited = answer
     }
     const { over } = friend
+    if (!over.aborted) await rival.wear('friend')
     clock.shared = true
     while (!over.aborted) {
       for (const mage of mages) mage.pose('idle')

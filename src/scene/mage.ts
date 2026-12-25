@@ -1,10 +1,10 @@
-// A battle mage: modelled in Blender (art/mages.py), animated in code. One skeleton drives two meshes: the cel-shaded body and everything that glows.
+// A battle mage: modelled in Blender (art/cast/), animated in code. One skeleton drives two meshes: the cel-shaded body and everything that glows.
 import * as THREE from 'three/webgpu'
 import { attribute, cos, max, positionGeometry, positionLocal, sin, uniform, vec3 } from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Mage, Pose } from '../types.ts'
 import { clock } from './clock.ts'
-import { glowMaterial, toonMaterial } from './toon.ts'
+import { toonMaterial } from './toon.ts'
 
 const { PI, sin: sn, cos: cs, abs } = Math
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
@@ -61,14 +61,15 @@ const FLOAT = 34, SLIDE = 35, LIFT = 36, OPEN = 37, DRAG = 38, CHANNELS = 41
 // The body leads; head, staff and cloth follow through.
 const PACE = [1, 1, 1, 1, 1, 1, 0.9, 0.9, 0.9, 0.75, 0.75, 0.75, 1.1, 1.1, 1.1, 1, 1, 1, 0.95, 0.95, 0.95, 0.75, 0.75, 0.75, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 0.7, 0.8, 0.8, 2.5]
 
-const IDLE = flat({
+const REST: Stance = {
   hips: [0, 0.955, 0], pelvis: [0, -0.3, 0.05], chest: [0.02, -0.2, -0.04], head: [0.02, 0, 0],
   left: [0.33, 0.93, 0.12], palm: [2.6, 0.9, 0], grip: [-0.34, 0.94, 0.2], staff: [0.06, 0, 0.08],
   feet: [[0.12, 0.1, 0.14, 0, 0.15], [-0.13, 0.1, -0.13, 0, -0.6]],
-})
+}
+const IDLE = flat(REST)
 const CAST = flat({
   hips: [0, 1, -0.04], pelvis: [-0.08, -0.4, 0], chest: [-0.12, -0.45, 0], head: [0.04, 0, 0.03],
-  left: [0.12, 1.42, 0.44], palm: [-0.1, 0, -0.08], grip: [-0.42, 1.2, 0.02], staff: [-0.22, 0, 0.32],
+  left: [0.34, 1.3, 0.4], palm: [-0.1, 0, -0.08], grip: [-0.42, 1.2, 0.02], staff: [-0.22, 0, 0.32],
   feet: [[0.08, 0.13, 0.04, 0.5, 0.1], [-0.08, 0.24, -0.2, 0.95, -0.2]], float: 0.2, lift: 1,
 })
 const WINDUP = flat({
@@ -83,7 +84,7 @@ const STRIKE = flat({
 })
 const WARD = flat({
   hips: [0, 0.77, -0.08], pelvis: [0.12, -0.4, 0], chest: [0.2, -0.35, 0], head: [0.06, 0, 0],
-  left: [0.2, 1.4, 0.4], palm: [-0.1, 0, -0.15], grip: [-0.16, 1.16, 0.38], staff: [0.35, 0, -0.95],
+  left: [0.3, 1.22, 0.4], palm: [-0.1, 0, -0.15], grip: [-0.16, 1.02, 0.38], staff: [0.3, 0, -1.12],
   feet: [[0.2, 0.1, 0.26, 0, 0.2], [-0.2, 0.1, -0.32, 0, -0.7]],
 })
 const HIT = flat({
@@ -108,12 +109,19 @@ const MOVES: Record<Pose, Beat[]> = {
   defeat: [[0, HIT, 5, 0.6], [0.16, DEFEAT, 1.7, 0.72]],
 }
 
-const GLOW = { player: 0xffa040, rival: 0x54e0ff }
+/** idle: where this mage's resting stance differs from the usual one. */
+type Show = { glow: number; scale?: number; idle?: Partial<Stance> }
 
-export async function createMage(who: 'player' | 'rival'): Promise<Mage> {
-  const { scene } = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${who}.glb`)
+async function load(id: string) {
+  const { scene } = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${id}.glb`)
   const body = scene.getObjectByName('body') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
   const light = scene.getObjectByName('light') as THREE.Mesh
+  return { body: body.geometry, light: light.geometry, map: body.material.map, show: scene.userData as Show }
+}
+
+/** id: a file of public/models. */
+export async function createMage(id: string): Promise<Mage> {
+  const model = await load(id)
   const root = new THREE.Group(), rig = new THREE.Group()
   root.add(rig)
   const bones = Array.from({ length: BONES }, () => new THREE.Bone())
@@ -126,16 +134,18 @@ export async function createMage(who: 'player' | 'rival'): Promise<Mage> {
 
   const time = uniform(0), drag = uniform(vec()), lift = uniform(0)
   const material = toonMaterial()
-  material.map = body.material.map
+  material.map = model.map
   const sway = attribute<'float'>('_sway', 'float'), g = positionGeometry
   const phase = time.mul(3.4).add(g.z.mul(5)).add(g.y.mul(4)).add(g.x.mul(3))
   const wind = vec3(sin(phase).mul(0.11), cos(phase.mul(0.8).add(1)).mul(0.08), sin(phase.mul(0.6)).mul(0.07))
   const billow = vec3(g.x.mul(1.1), 0.32, g.z.mul(0.8)).mul(lift)
   const moved = positionLocal.add(wind.add(drag).add(billow).mul(sway))
   material.positionNode = vec3(moved.x, max(moved.y, 0.012), moved.z) // cloth rests on the floor when he kneels
-  const glow = glowMaterial(GLOW[who], 3)
-  glow.vertexColors = true
-  for (const mesh of [new THREE.SkinnedMesh(body.geometry, material), new THREE.SkinnedMesh(light.geometry, glow)]) {
+  const tint = uniform(new THREE.Color())
+  const glow = new THREE.MeshBasicNodeMaterial({ vertexColors: true })
+  glow.colorNode = tint.mul(3) // brighter than white, for the glow pass
+  const body = new THREE.SkinnedMesh(model.body, material), light = new THREE.SkinnedMesh(model.light, glow)
+  for (const mesh of [body, light]) {
     mesh.bind(skeleton, new THREE.Matrix4())
     mesh.boundingSphere = new THREE.Sphere(vec(0, 1.2, 0), 2)
     mesh.castShadow = true
@@ -143,7 +153,14 @@ export async function createMage(who: 'player' | 'rival'): Promise<Mage> {
   }
 
   const now = Float64Array.from([...IDLE, 0, 0, 0]), speed = new Float64Array(CHANNELS), goal = new Float64Array(CHANNELS)
-  const seed = GLOW[who] % 7 // so two mages never breathe in step
+  let worn = id, idle = IDLE, seed = 0
+  function present({ glow, scale = 1, idle: stance }: Show) {
+    tint.value.set(glow)
+    rig.scale.setScalar(scale)
+    idle = flat({ ...REST, ...stance })
+    seed = glow % 7 // so two mages never breathe in step
+  }
+  present(model.show)
   let move = MOVES.idle, age = 0, beat = 0
 
   const euler = new THREE.Euler(), from = vec(), to = vec(), bend = vec(), joint = vec(), before = vec(), offset = vec()
@@ -171,7 +188,8 @@ export async function createMage(who: 'player' | 'rival'): Promise<Mage> {
     age += dt
     while (beat + 1 < move.length && age >= move[beat + 1][0]) beat++
     const [, target, rate, damping] = move[beat]
-    for (let i = 0; i < DRAG; i++) goal[i] = target[i]
+    const aims = target === IDLE ? idle : target
+    for (let i = 0; i < DRAG; i++) goal[i] = aims[i]
 
     // Life on top of the pose: breath, weight shift, small glances, blinks
     const breath = sn(t * 1.9), shift = sn(t * 0.75), calm = target === IDLE ? 1 : 0.3
@@ -252,6 +270,18 @@ export async function createMage(who: 'player' | 'rival'): Promise<Mage> {
   return {
     root, hand, chest,
     pose(name) { move = MOVES[name]; age = 0; beat = 0 },
+    // New clothes on the same body, so its materials and everything attached to it stay as they are.
+    async wear(id) {
+      if (id === worn) return
+      worn = id
+      const next = await load(id)
+      if (id !== worn) return
+      for (const old of [body.geometry, light.geometry, material.map]) old?.dispose()
+      body.geometry = next.body
+      light.geometry = next.light
+      material.map = next.map
+      present(next.show)
+    },
     update,
   }
 }
