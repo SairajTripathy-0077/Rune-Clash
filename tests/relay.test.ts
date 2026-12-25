@@ -63,4 +63,5 @@ test('wrong codes, forged notices and floods are cut off', async () => {
   server.once('upgrade', (_, socket) => { refused = true; socket.destroy() }) // what the relay leaves alone
   await dial('abc').ended()
   expect(refused).toBe(true)
+  await dial('abc').ended() // and with nobody else there to answer, it hangs up itself
 })

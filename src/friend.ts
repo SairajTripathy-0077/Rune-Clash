@@ -16,9 +16,20 @@ export type Hand = { book: string[]; ready: boolean }
 export type Friend = ReturnType<typeof callFriend>
 
 const RETRY = 1000
+/** How long a call may ring. A host that is still waking the relay can hold it for a while, and then forget it. */
+const PATIENCE = 20000
 const PING_GAP = 400
 /** Milliseconds there and back, before anything has been measured. */
 const USUAL_TRIP = 100
+
+/**
+ * A free host puts the relay to sleep when nobody duels, and needs about a minute to wake it. Called as the game loads,
+ * so that less of the wait is left to see. When the relay runs with the game itself there is nothing to wake.
+ */
+export function wakeRelay(): void {
+  const relay = import.meta.env.VITE_RELAY
+  if (relay) fetch(relay, { mode: 'no-cors' }).catch(() => {}) // callFriend() keeps trying, and tells the player
+}
 
 /** Keeps calling until the friend is there. After that, a lost line is over for good. */
 export function callFriend(code: string, book: string[]) {
@@ -33,8 +44,8 @@ export function callFriend(code: string, book: string[]) {
   const friend = {
     /** Aborted when the line is over, with a sentence for the player as the reason. */
     over: line.signal,
-    /** Until the friend is there. */
-    status: 'Connecting…',
+    /** What the relay says until the friend is there. null while it doesn't answer: it sleeps, or can't be reached. */
+    status: null as string | null,
     /** The address of this game for others on the same Wi-Fi. null when only this computer can reach it. */
     home: location.origin as string | null,
     get theirs() { return theirs },
@@ -78,7 +89,7 @@ export function callFriend(code: string, book: string[]) {
     }
   }
   const send = (message: unknown) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)) }
-  const wait = (status: string) => {
+  const wait = (status: string | null) => {
     friend.status = status
     friend.changed()
   }
@@ -129,7 +140,10 @@ export function callFriend(code: string, book: string[]) {
 
   function dial(): void {
     let refused = false
-    socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/duel/${code}`)
+    let left = false
+    socket = new WebSocket(`${(import.meta.env.VITE_RELAY || location.origin).replace(/^http/, 'ws')}/duel/${code}`)
+    const patience = setTimeout(() => socket.close(), PATIENCE)
+    socket.onopen = () => clearTimeout(patience)
     socket.onmessage = ({ data }) => {
       const [notice, detail] = String(data).split(' ')
       if (notice === '!open') {
@@ -141,12 +155,14 @@ export function callFriend(code: string, book: string[]) {
       } else if (notice === '!here') {
         seat = detail === '1' ? 1 : 0
         send({ build: __BUILD__ })
-      } else if (notice !== '!left') attempt(() => heard(data))
+      } else if (notice === '!left') left = true
+      else attempt(() => heard(data))
     }
     socket.onclose = () => {
+      clearTimeout(patience)
       if (line.signal.aborted) return
-      if (theirs) return end(navigator.onLine ? 'Your friend has left.' : 'You lost your connection.')
-      if (!refused) wait('No answer from the game’s server. Trying again…')
+      if (theirs) return end(left ? 'Your friend has left.' : navigator.onLine ? 'The connection to your friend broke.' : 'You lost your connection.')
+      if (!refused && !left) wait(null)
       setTimeout(() => { if (!line.signal.aborted) dial() }, RETRY)
     }
   }

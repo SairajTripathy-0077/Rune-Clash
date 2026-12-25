@@ -4,7 +4,7 @@ import { RIVALS } from '../rules/ladder.ts'
 import { GLYPHS } from '../rules/rune.ts'
 import { spellOf, type SpellType } from '../rules/spells.ts'
 import type { Next, Progress, Screens, Settings } from '../types.ts'
-import { ELEMENT_COLOR, ELEMENT_ICON, TYPE_ICON } from './icons.ts'
+import { ELEMENT_COLOR, ELEMENT_ICON, ink, TYPE_ICON } from './icons.ts'
 
 // ---- drawings ----
 
@@ -133,6 +133,28 @@ const SETTINGS = `
   ${choice('quality', 'Picture quality', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}
   <label class="rc-row rc-switch"><span>Left-handed</span><input type="checkbox" role="switch" name="lefty"><i aria-hidden="true"></i><b aria-hidden="true"></b></label>
   <p class="rc-credits">Lettering: Grenze Gotisch by The Grenze Gotisch Project Authors, SIL Open Font License 1.1. 3D: three.js by the three.js authors, MIT License.</p>`
+
+/** Seconds a tip stays on the loading screen. */
+const TIP = 7
+const TIPS: [SpellType, string, string][] = [
+  ['ward', 'Throw it back', 'Tap your guard just before a strike lands, and it flies back at its sender.'],
+  ['hex', 'Watch the mark', 'The mark over your rival shows what is coming: a strike, a ward or a hex.'],
+  ['strike', 'Break the spell', 'Land a hit while a hex or a grand spell builds up, and it falls apart.'],
+  ['ward', 'Don’t only hide', 'Hexes slip past a guard, and grand strikes break it.'],
+  ['strike', 'Fill your focus', 'Perfect runes, parries and clean hits fill it. When it is full, your next big spell surges.'],
+  ['hex', 'Mix your pages', 'A used page needs a rest. Switch spells to keep the pressure up.'],
+]
+const tip = (title: string, text: string, art: string) => `
+  <svg viewBox="-180 -180 1360 1360" aria-hidden="true"><circle class="rc-disc" cx="500" cy="500" r="640"/><circle class="rc-ring" cx="500" cy="500" r="640"/><circle class="rc-ticks" cx="500" cy="500" r="575"/>${art}</svg>
+  <h2>${title}</h2><p>${text}</p>`
+/** The rules of a duel, and between them the runes this player brings, drawn as they should be. */
+const tipsFor = (pages: string[]) => TIPS.flatMap(([type, title, text], i) => {
+  const { id, name, weave, text: about } = spellOf(pages[i % pages.length])
+  return [
+    tip(name, about, `<defs>${ink('rc-ink', weave)}</defs><g transform="translate(100 100) scale(.8)"><path class="rc-shape" d="${rune(id)}"/><path class="rc-trace" pathLength="100" stroke="url(#rc-ink)" d="${rune(id)}"/></g>`),
+    tip(title, text, `<path class="rc-sign" transform="translate(212 212) scale(9)" d="${TYPE_ICON[type]}"/>`),
+  ]
+})
 
 const ENDINGS = {
   win: { word: 'Victory', line: (name: string) => `${name} is beaten.` },
@@ -357,9 +379,16 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         </div>`)
       return id === 'friend' ? id : RIVALS.find((r) => r.id === id)!
     },
-    lobby(friend, code, invited) {
+    lobby(friend, code, invited, pages) {
       const done = new AbortController()
+      const back = button(`data-choice="back" ${invited ? 'data-first' : ''}`, 'Back')
       const asked = ask('lobby', 'Duel a friend', `
+        <div class="rc-loading">
+          <div class="rc-tip"></div>
+          <div class="rc-bar" role="progressbar" aria-label="Waking the arena"><i></i></div>
+          <p class="rc-waking" role="status"></p>
+          <div class="rc-list">${invited ? '' : button('data-copy data-first', 'Copy the link', true)}${back}</div>
+        </div>
         <h1>Duel a friend</h1>
         <div class="rc-panel">
           ${invited ? `<p>You are joining duel <b class="rc-code">${code}</b></p>` : `
@@ -372,19 +401,41 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         ${invited ? '' : `
         <form class="rc-panel"><label>Did a friend send you a code?<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"></label>
           <button class="rc-button">Join</button><p class="rc-wrong" role="alert"></p></form>`}
-        <div class="rc-list">${button(`data-choice="back" ${invited ? 'data-first' : ''}`, 'Back')}</div>`, done.signal)
+        <div class="rc-list">${back}</div>`, done.signal)
       const el = root.querySelector('.rc-lobby')!
       const link = el.querySelector<HTMLInputElement>('.rc-link')
+      let asleep: boolean | null = null
       friend.changed = () => {
         if (friend.theirs || friend.over.aborted) return done.abort('')
+        if (asleep !== (asleep = friend.status === null)) {
+          el.classList.toggle('rc-asleep', asleep)
+          ;[...el.querySelectorAll<HTMLElement>('[data-first]')].find((b) => b.offsetParent)?.focus({ preventScroll: true })
+        }
         el.querySelector('.rc-status')!.textContent = friend.status
         if (!link) return
         link.value = `${friend.home ?? location.origin}${location.pathname}#duel=${code}`
         el.querySelector<HTMLElement>('.rc-local')!.hidden = friend.home !== null
       }
       friend.changed()
-      el.querySelector('[data-copy]')?.addEventListener('click', async ({ currentTarget }) => {
-        const copy = currentTarget as HTMLButtonElement
+
+      const tips = tipsFor(pages)
+      const first = Math.floor(Math.random() * tips.length)
+      let seconds = 0
+      const load = () => {
+        if (!asleep) return void (seconds = 0)
+        if (seconds % TIP === 0) el.querySelector('.rc-tip')!.innerHTML = tips[(first + seconds / TIP) % tips.length]
+        // Nobody can tell how far the relay is, so the bar follows the usual minute and slows down towards the end.
+        el.querySelector<HTMLElement>('.rc-bar i')!.style.width = `${100 - 100 * Math.exp(-seconds / 25)}%`
+        const news = !navigator.onLine ? 'You are offline. Check your connection.'
+          : seconds < 90 ? 'The arena sleeps when nobody duels. Waking it takes about a minute.' : 'The arena is slow to wake today. Still trying…'
+        const line = el.querySelector('.rc-waking')!
+        if (line.textContent !== news) line.textContent = news // or screen readers would say it every second
+        seconds++
+      }
+      load()
+      const timer = setInterval(load, 1000)
+
+      for (const copy of el.querySelectorAll<HTMLButtonElement>('[data-copy]')) copy.addEventListener('click', async () => {
         // Phones share it straight into a chat. Browsers offer neither this nor the clipboard on a plain Wi-Fi address.
         if (navigator.share && matchMedia('(pointer: coarse)').matches) return navigator.share({ title: 'Runeclash', text: 'Duel me!', url: link!.value }).catch(() => {})
         link!.select()
@@ -397,7 +448,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         if (other && other !== code) done.abort(other)
         else el.querySelector('.rc-wrong')!.textContent = other ? 'That is your own code.' : 'A code has five letters or digits. It never has I, O, 0 or 1.'
       })
-      return asked
+      return asked.finally(() => clearInterval(timer))
     },
     meet(friend, progress) {
       const done = new AbortController()

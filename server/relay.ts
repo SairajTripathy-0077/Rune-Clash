@@ -13,13 +13,17 @@ const HEARTBEAT = 5
 type Player = { socket: WebSocket; sent: number; alive: boolean }
 
 /** Notices from the relay itself start with "!": open, here 0, here 1, left, full. */
-export function relay(server: Pick<Server, 'on' | 'address'>): { close(): void } {
+export function relay(server: Pick<Server, 'on' | 'address' | 'listenerCount'>): { close(): void } {
   const rooms = new Map<string, Player[]>()
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 })
 
   server.on('upgrade', (request, socket, head) => {
     const code = ROOM.exec(request.url ?? '')?.[1]
-    if (!code) return // not ours: Vite has its own socket on the same server
+    if (!code) {
+      // Vite has its own socket on the same server. Without Vite nobody would ever answer this one.
+      if (server.listenerCount('upgrade') === 1) socket.destroy()
+      return
+    }
     const local = /^(localhost|127\.)/.test(request.headers.host ?? '')
     sockets.handleUpgrade(request, socket, head, (opened) => enter(opened, code, local))
   })

@@ -1,0 +1,31 @@
+# How Render runs the game, in two parts:
+# The relay passes on the moves of online duels. On the free plan it sleeps after 15 quiet minutes and takes about a minute
+# to wake. Players see a loading screen meanwhile (lobby in src/ui/screens.ts).
+# The game itself is a static site. It never sleeps, so playing against the rivals never waits.
+services:
+  - type: web
+    name: runeclash-relay
+    runtime: node
+    plan: free
+    region: singapore # can't be changed once it exists
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/start.ts
+    healthCheckPath: /
+    buildFilter: # a restart cuts off running duels, so only for changes that matter to it
+      paths:
+        - server/**
+        - package.json
+        - package-lock.json
+        - .node-version
+
+  - type: web
+    name: runeclash
+    runtime: static
+    buildCommand: npm ci --include=dev && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_RELAY
+        fromService:
+          name: runeclash-relay
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL

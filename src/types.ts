@@ -186,8 +186,11 @@ export interface Screens {
   readonly paused: boolean
   /** Title, ladder, grimoire and settings. Resolves with the rival to fight. */
   menu(progress: Progress): Promise<Rival | 'friend'>
-  /** Shows the invitation until the friend is there. Resolves with 'back', the code of another duel to join, or '' when they are. */
-  lobby(friend: Friend, code: string, invited: boolean): Promise<string>
+  /**
+   * Shows the invitation until the friend is there, and a loading screen with tips while the relay doesn't answer.
+   * Resolves with 'back', the code of another duel to join, or '' when they are there.
+   */
+  lobby(friend: Friend, code: string, invited: boolean, pages: string[]): Promise<string>
   /** Both show their pages and get ready. Resolves with 'back', or '' when the duel begins or the line is over. */
   meet(friend: Friend, progress: Progress): Promise<string>
   notice(text: string): Promise<void>

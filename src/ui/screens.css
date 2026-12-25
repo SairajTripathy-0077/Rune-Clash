@@ -68,6 +68,27 @@
 .rc-button:disabled { cursor: default; }
 .rc-button:disabled::after { background: linear-gradient(#8d889b 0 4px, #6b6680 4px calc(100% - 5px), #171030 0); }
 
+/* ---- the loading screen of an online duel, while the relay doesn't answer ---- */
+.rc-lobby:not(.rc-asleep) > .rc-loading, .rc-asleep > :not(.rc-loading) { display: none; }
+/* Most calls are answered before it fades in. */
+.rc-lobby.rc-asleep { display: flex; align-items: center; padding-inline: max(24px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-right)); background: radial-gradient(#0c0820b3, #0c0820f5 72%); animation: rc-light .4s .7s backwards; }
+.rc-lobby > .rc-loading { width: min(600px, 100%); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.rc-tip { display: flex; flex-direction: column; align-items: center; }
+.rc-tip svg { width: auto; height: min(42vh, 76vw); fill: none; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.rc-tip h2 { margin-top: 14px; font-size: clamp(38px, 6vmin, 52px); font-weight: 900; line-height: 1; color: #ffd773; -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; }
+.rc-tip p { min-height: 2.4em; margin-top: 8px; font-size: 24px; font-weight: 600; line-height: 1.2; text-wrap: balance; }
+.rc-disc { fill: #171030; stroke: var(--ink); stroke-width: 76; }
+.rc-ring { stroke: var(--brass); stroke-width: 22; }
+.rc-ticks { stroke: #54447f; stroke-width: 34; stroke-dasharray: 9 81.3; stroke-linecap: butt; }
+.rc-shape { stroke: #2f2552; stroke-width: 96; }
+.rc-trace { stroke-width: 66; stroke-dasharray: 100; animation: rc-trace 2.8s .2s cubic-bezier(.6, 0, .3, 1) backwards; }
+.rc-sign { fill: var(--bone); fill-rule: evenodd; stroke: var(--ink); stroke-width: 6; paint-order: stroke; animation: rc-light .4s; }
+@keyframes rc-trace { from { stroke-dashoffset: 100; } }
+.rc-bar { box-sizing: border-box; width: 100%; height: 26px; padding: 4px 8px; background: #43356e; clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 12px 100%, 0 50%); }
+.rc-bar i { display: block; min-width: 24px; height: 100%; background: linear-gradient(#ffd773 0 4px, var(--brass) 4px); clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%); transition: width 1s linear; }
+.rc-waking { font-size: 19px; color: #c9c0dc; }
+.rc-loading .rc-list { flex-direction: row; justify-content: center; margin-top: 8px; }
+
 /* ---- the climb: a staircase, or a ladder when the screen is upright ---- */
 .rc-rivals { --w: 1180px; }
 .rc-climb { list-style: none; flex-direction: row; align-items: end; gap: 4px; }
@@ -268,6 +289,12 @@ button.rc-rung:hover .rc-bust { transform: translateY(-5px) scale(1.08); }
   .rc-lobby h1 { grid-column: 1 / -1; }
   .rc-lobby > .rc-panel:first-of-type { grid-row: 2 / 4; }
   .rc-lobby > .rc-list { grid-column: 2; }
+  .rc-lobby > .rc-loading { width: min(760px, 100%); display: grid; grid-template-columns: auto 1fr; align-items: center; justify-items: start; gap: 6px 28px; text-align: left; }
+  .rc-tip { display: contents; }
+  .rc-tip svg { grid-row: 1 / 6; height: min(74vh, 300px); }
+  .rc-tip h2 { margin: 0; align-self: end; }
+  .rc-tip p { margin: 0; font-size: 21px; }
+  .rc-waking { font-size: 18px; }
   .rc-panel { gap: 8px; padding: 12px 16px 14px; font-size: 20px; }
   .rc-screen.rc-friendly .rc-main { min-width: 200px; }
   .rc-body { padding-block: 10px 14px; }

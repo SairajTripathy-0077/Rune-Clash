@@ -1,6 +1,6 @@
 import { Timer } from 'three/webgpu'
 import { createSound } from './audio.ts'
-import { callFriend, codeIn, newCode, type Friend } from './friend.ts'
+import { callFriend, codeIn, newCode, wakeRelay, type Friend } from './friend.ts'
 import { MAX_HEALTH, newFight, step, type Fight, type FightEvent, type Input } from './rules/fight.ts'
 import { RIVALS, type Rival } from './rules/ladder.ts'
 import { createRival } from './rules/rival.ts'
@@ -22,6 +22,7 @@ const LOW_HEALTH = 0.3
 const STALLED = 0.5
 
 async function start(): Promise<void> {
+  wakeRelay()
   const root = document.querySelector<HTMLElement>('#hud')!
   const progress = loadProgress()
   const [stage, player, rival] = await Promise.all([
@@ -98,7 +99,7 @@ async function start(): Promise<void> {
   async function duelFriend(invited: string | null): Promise<void> {
     for (let code = invited ?? newCode(); ;) {
       friend = callFriend(code, progress.equipped)
-      const answer = await screens.lobby(friend, code, invited !== null)
+      const answer = await screens.lobby(friend, code, invited !== null, progress.equipped)
       if (!answer) break // they are here, or the line is over
       friend.hangUp()
       if (answer === 'back') break

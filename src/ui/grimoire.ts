@@ -5,7 +5,7 @@ import { GLYPHS, pathLength, recognise, type Point, type Tier } from '../rules/r
 import { RATE, SPELLS, spellOf, type Spell } from '../rules/spells.ts'
 import { saveProgress } from '../save.ts'
 import type { GrimoireBook, Sound } from '../types.ts'
-import { ELEMENT_COLOR, ELEMENT_ICON, TYPE_ICON } from './icons.ts'
+import { ELEMENT_COLOR, ELEMENT_ICON, ink, TYPE_ICON } from './icons.ts'
 
 /** Good runes needed to bind a page. The guide fades with each. */
 const LESSONS = 3
@@ -23,10 +23,7 @@ const seconds = (ticks: number) => `${Math.round((ticks / RATE) * 100) / 100} s`
 
 const rune = (s: Spell) => `<svg class="gr-rune" viewBox="-70 -70 1140 1140" aria-hidden="true"><path stroke="url(#${inkOf(s)})" d="${pathOf(GLYPHS[s.id])}"/></svg>`
 
-/** Each colour keeps its own stretch of the rune: a long blend of fire and water is grey. */
-const INKS = `<svg class="gr-inks" width="0" height="0" aria-hidden="true">${[...new Map(SPELLS.map((s) => [inkOf(s), s.weave]))].map(([id, weave]) => `
-  <linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="150" y1="950" x2="850" y2="50">${weave.map((e, i) =>
-    `<stop offset="${(i + 0.15) / weave.length}" stop-color="${ELEMENT_COLOR[e]}"/><stop offset="${(i + 0.85) / weave.length}" stop-color="${ELEMENT_COLOR[e]}"/>`).join('')}</linearGradient>`).join('')}</svg>`
+const INKS = `<svg class="gr-inks" width="0" height="0" aria-hidden="true">${[...new Map(SPELLS.map((s) => [inkOf(s), s.weave]))].map(([id, weave]) => ink(id, weave)).join('')}</svg>`
 
 const CORNER = '<svg class="gr-corner" viewBox="0 0 60 60" aria-hidden="true"><path d="M3 3H54L46 14L40 12L34 24L24 34L12 40L14 46L3 54Z"/><path d="M8 8H40L8 40Z"/><circle cx="17" cy="17" r="5"/></svg>'
 
