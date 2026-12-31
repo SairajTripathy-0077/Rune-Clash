@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "build:crazygames": "tsc --noEmit && vite build --mode crazygames",
     "build:crazygames:ads": "tsc --noEmit && vite build --mode crazygames-ads",
+    "build:gamemonetize": "tsc --noEmit && vite build --mode gamemonetize",
     "preview": "vite preview",
     "play": "vite build && vite preview --host",
     "test": "vitest run"

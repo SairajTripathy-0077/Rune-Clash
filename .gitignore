@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-crazygames
+dist-gamemonetize
 *.log
 # Installed by the skills tool; skills-lock.json records what to restore
 .agents
