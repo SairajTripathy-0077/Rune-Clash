@@ -178,6 +178,32 @@ describe('crazygames', () => {
     expect(portal.muted).toBe(false)
   })
 
+  it('stays silent under an ad when one given up long ago answers', async () => {
+    vi.useFakeTimers()
+    const { portal, sdk } = await open()
+    const asked = sdk.ad.requestAd
+    void portal.reward()
+    await vi.advanceTimersByTimeAsync(30_000)
+    const second = portal.reward()
+    asked.mock.calls[1][1].adStarted()
+    asked.mock.calls[0][1].adError({ code: 'unfilled' })
+    expect(portal.muted).toBe(true)
+    asked.mock.calls[1][1].adFinished()
+    expect([await second, portal.muted]).toEqual([true, false])
+  })
+
+  it('keeps a friend waiting no longer than ten seconds for an ad to start', async () => {
+    vi.useFakeTimers()
+    const { portal } = await open()
+    await vi.advanceTimersByTimeAsync(180_000)
+    let over = false
+    void portal.pause().then(() => { over = true })
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(over).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(over).toBe(true)
+  })
+
   it('offers nothing during the trial', async () => {
     vi.stubEnv('VITE_TRIAL', '1')
     vi.useFakeTimers()

@@ -4,12 +4,14 @@ import type { Battle } from '../rules/ladder.ts'
 import { spellOf, type Spell, type SpellType } from '../rules/spells.ts'
 
 export const KIND: Record<SpellType, string> = { strike: 'attack', ward: 'shield', hex: 'curse' }
-/** What each kind is for, in one line. */
-export const MEANING: Record<SpellType, string> = {
+const MEANING: Record<SpellType, string> = {
   strike: 'Hurts. A block stops it.',
   ward: 'Protects you from attacks.',
   hex: 'Goes through blocks and shields. An attack breaks it while it is being cast.',
 }
+
+/** What a spell's kind is for, in one line. */
+export const meaning = ({ type, weight }: Spell): string => (type === 'strike' && weight === 'grand' ? 'Hurts. Block only just before it lands.' : MEANING[type])
 
 /** Quick attack, Shield, Big curse. */
 export function kindOf({ type, weight }: Spell): string {

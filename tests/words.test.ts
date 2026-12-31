@@ -42,5 +42,6 @@ test('a borrowed spell stands in for one, and the player’s own six stay as the
   expect(withLoan(own, { spell: 'meteor', slot: 0 })).toEqual(['meteor', 'fireball'])
   expect(withLoan(own, { spell: 'meteor', slot: 5 })).toEqual(['ember', 'fireball', 'meteor'])
   expect(withLoan(own, null)).toBe(own)
+  expect(withLoan(own, { spell: 'fireball', slot: 0 })).toEqual(own) // won and taken into the six since
   expect(own).toEqual(['ember', 'fireball'])
 })

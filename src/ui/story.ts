@@ -129,7 +129,7 @@ export function createStory(root: HTMLElement): StoryScreens {
       const { foes, twist, chapter } = battle
       const twice = BATTLES.some((b) => b !== battle && b.chapter === chapter && foesOf(b) === foesOf(battle))
       const spells = prize(battle, known)
-      const { ink } = earn({ mode: 'story', outcome: 'win', level: Math.max(...foes.map((f) => f.level)), hard })
+      const { ink } = earn({ mode: 'story', outcome: 'win', level: level(Math.max(...foes.map((f) => f.level))), hard })
       return [
         foes.map((f) => `${f.name}, level ${level(f.level)}`).join(', then '),
         spells ? `New spell: ${spells}` : `Win: +${ink} ink`,

@@ -30,7 +30,7 @@
 .rc-list:has(.ti-line:hover) .ti-line:focus:not(:hover)::before { opacity: 0; }
 /* Something waits in the book. */
 .ti-line .ti-new { color: var(--gold); }
-.ti-new[hidden] { display: none; }
+:is(.ti-new, .ti-line)[hidden] { display: none; }
 .ti-gift { font-size: 18px; }
 /* Who is playing: the name leads to their account. */
 .rc-title::before { content: ''; position: absolute; inset: 0 0 auto auto; width: 620px; max-width: 100%; height: 130px; background: radial-gradient(ellipse at top right, rgb(8 6 15 / .85), transparent 70%); } /* the moon passes behind it */

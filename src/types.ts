@@ -237,14 +237,16 @@ export type Lending = {
   readonly watch: (() => Promise<boolean>) | null
   /** After the ad: opens the book to choose, trace and place the spell. Hide the screen meanwhile. */
   choose(): Promise<void>
+  /** The battle is won: the player's own six again. */
+  end(): void
 }
 
 export interface Screens {
   settings: Settings
   /** True while a dialog is open over a duel. The fight stands still. */
   readonly paused: boolean
-  /** Title, grimoire and settings. gift: the daily gift waits, and resolves with the ink it gave, 0 if the ad failed. */
-  menu(progress: Progress, gift: (() => Promise<number>) | null, account: Account): Promise<Choice>
+  /** Title, grimoire and settings. gift: what fetches the daily gift, and resolves with the ink it gave, 0 if the ad failed. null: none now, but the ads may still be loading. */
+  menu(progress: Progress, gift: () => (() => Promise<number>) | null, account: Account): Promise<Choice>
   /**
    * Shows the invitation until the friend is there, and a loading screen with tips while the relay doesn't answer.
    * Resolves with 'back', the code of another duel to join, or '' when they are there.

@@ -44,9 +44,9 @@
 .gr-row { white-space: nowrap; }
 .gr-row .gr-signs { margin: 0 0 0 auto; padding-left: 8px; flex: none; }
 .gr-row .gr-type { width: 16px; height: 16px; }
-.gr-row small { margin-left: auto; padding-left: 10px; font-size: 15px; font-weight: 500; }
+.gr-row small { margin-left: auto; padding-left: 10px; font-size: 16px; font-weight: 500; }
 .gr-ready { color: var(--light); font-weight: 700; }
-.gr-far { opacity: .6; }
+.gr-far { opacity: .7; }
 .gr button.gr-row:hover { background: rgb(244 240 232 / .09); opacity: 1; }
 .gr button.gr-row:focus-visible { box-shadow: inset 0 0 0 2px var(--light); opacity: 1; }
 .gr-row[aria-current=true] { color: var(--gold); opacity: 1; }

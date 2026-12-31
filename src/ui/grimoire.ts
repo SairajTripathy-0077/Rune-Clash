@@ -9,7 +9,7 @@ import { RATE, SPELLS, spellOf, type Spell, type SpellType } from '../rules/spel
 import { saveProgress } from '../save.ts'
 import type { GrimoireBook, Loan, Progress, Sound } from '../types.ts'
 import { ELEMENT_COLOR, ELEMENT_ICON, ink, TYPE_ICON } from './icons.ts'
-import { kindOf, MEANING, weakness } from './words.ts'
+import { kindOf, meaning, weakness } from './words.ts'
 
 /** Good runes needed to learn a spell. The guide fades with each. A borrowed one asks for fewer. */
 const LESSONS = 3
@@ -36,7 +36,7 @@ const symbol = (type: SpellType) => `<svg class="gr-type" viewBox="0 0 64 64" ar
 const about = (s: Spell) => `
   <h2>${s.name} ${signs(s)}<span class="sr-only">${s.weave.join(' and ')}</span></h2>
   <p class="gr-text">${symbol(s.type)}${kindOf(s)}. ${s.text}</p>
-  <p class="gr-dim">${MEANING[s.type]}</p>`
+  <p class="gr-dim">${meaning(s)}</p>`
 
 /** A spell's power and its rest at a level, asked of the rules themselves so that the two never disagree. */
 export function atLevel(s: Spell, level: number): { power: number; rest: number } {

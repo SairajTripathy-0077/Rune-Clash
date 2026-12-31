@@ -72,8 +72,8 @@
 .mo-rows dd { margin: 0; color: var(--dim); text-wrap: pretty; }
 
 /* How to play: a real duel with its parts marked. Words beside the marks, or numbers and a list where the picture is small. */
-.hp { container-type: inline-size; width: min(100%, var(--ratio, 1.78) * 56vh); margin: 0 auto 14px; }
-.hp-shot { position: relative; }
+.hp { display: flex; justify-content: center; align-items: center; gap: 18px; margin: 0 0 14px; }
+.hp-shot { position: relative; flex: 0 1 calc(var(--ratio, 1.78) * 45vh); }
 .hp img { display: block; width: 100%; height: auto; }
 .hp-mark { position: absolute; }
 .hp-mark b { position: absolute; width: 12px; height: 12px; translate: -50% -50%; border: 2px solid var(--night); border-radius: 50%; background: var(--gold); font-size: 0; }
@@ -82,12 +82,12 @@
 .hp-mark.above span { left: -12px; bottom: 11px; }
 .hp-mark.below span { left: -12px; top: 11px; }
 .hp ol { display: none; }
-@container (max-width: 560px) {
+@media (max-width: 560px), (max-height: 560px) {
   .hp-mark b { display: grid; place-items: center; width: 20px; height: 20px; border: 0; color: var(--night); font: 800 14px/1 var(--text); }
   .hp-mark span { display: none; }
-  .hp ol { display: block; margin-top: 10px; padding-left: 22px; }
+  .hp ol { display: grid; gap: 8px; margin: 0; padding-left: 22px; }
 }
-.hp-rules { margin: 0; padding: 0; list-style: none; font-weight: 700; }
+.hp-rules { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; padding: 0; list-style: none; font-weight: 700; }
 .rc-dialog .hp-rules { margin-bottom: 8px; }
 
 /* Settings: what it is on the left, how it is on the right. */

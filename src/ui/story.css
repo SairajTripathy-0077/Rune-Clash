@@ -16,12 +16,12 @@
 .st-map li button:hover, .st-map li [aria-current] { color: var(--light); }
 .st-map li [aria-current] { font-weight: 700; }
 .st-map li [aria-current] > :first-child { box-shadow: 0 2px var(--gold); }
-.st-map li button:disabled { color: var(--light); opacity: .32; cursor: default; }
+.st-map li button:disabled { color: var(--light); opacity: .45; cursor: default; }
 .st-map li button:focus-visible { background: linear-gradient(to right, rgb(244 240 232 / .2), transparent); }
 .st-map li .st-icon { width: 14px; height: 14px; }
 .st-best { color: var(--gold); }
 .st-map h1 { display: none; }
-.st-count { margin-left: auto; font-size: 15px; font-weight: 500; white-space: nowrap; }
+.st-count { margin-left: auto; font-size: 16px; font-weight: 500; white-space: nowrap; }
 .st-lock { margin-left: auto; }
 /* As high as most battles need, so the list above stays where it is. */
 .st-info { min-height: 108px; margin: 10px 0 14px; font-size: 17px; line-height: 1.4; color: var(--dim); }
@@ -30,7 +30,7 @@
 /* It has the focus from the start; its frame shows once the keyboard is used. */
 .st-map:not(.st-keys) .st-fight { box-shadow: none; }
 .st-battles label { display: inline-flex; align-items: center; gap: 10px; min-height: 46px; margin-left: 20px; font-size: 17px; cursor: pointer; }
-.st-battles small { display: block; font-size: 14px; line-height: 1.25; color: var(--dim); }
+.st-battles small { display: block; font-size: 16px; line-height: 1.25; color: var(--dim); }
 .st-battles input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--gold); cursor: pointer; }
 .st-battles input:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; }
 

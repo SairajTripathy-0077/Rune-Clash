@@ -6,6 +6,8 @@ const PATIENCE = 4000
 /** Milliseconds for an ad to start, and then to end, before it is given up. */
 const AD_START = 30000
 const AD_END = 180000
+/** The same start for an ad nobody asked for: a friend is waiting. */
+const PAUSE_START = 10000
 /** Milliseconds without ads before one comes that nobody asked for. */
 const QUIET = 180000
 
@@ -20,6 +22,7 @@ function adPlayer(changed: () => void) {
   let running = false
   let last = 0 // performance.now() counts from when the page was opened
   let request: Promise<boolean> | null = null
+  let turn = 0
   let giveUp = () => {}
   let limit: ReturnType<typeof setTimeout> | undefined
 
@@ -45,17 +48,21 @@ function adPlayer(changed: () => void) {
     get due() { return !request && !running && performance.now() - last >= QUIET },
     wait,
     screen,
-    /** Asks for an ad, which has that many milliseconds to start. done: whether a reward was earned. Never rejects. */
+    /** Asks for an ad, which has that many milliseconds to start. done: it is over, and whether a reward was earned. Never rejects. */
     play(patience: number, show: (done: (watched: boolean) => void) => void): Promise<boolean> {
       // A second tap shares the answer of the first.
       if (request) return request
       if (running) return Promise.resolve(false)
+      const mine = ++turn
       // Cleared by finally, which runs later: the ad can fail before `request` is even assigned.
       return request = new Promise<boolean>((done) => {
         giveUp = () => done(false)
         wait(patience)
         try {
-          show(done)
+          show((watched) => {
+            if (mine === turn) screen(false) // the answer of one given up long ago says nothing about the ad there now
+            done(watched)
+          })
         } catch {
           done(false)
         }
@@ -139,18 +146,14 @@ function gameMonetize(gameId: string): Portal {
     },
     reward: () => ads.play(AD_START, (done) => {
       rewarding = true
-      const end = (watched: boolean) => {
-        ads.screen(false)
-        done(watched)
-      }
-      window.sdk!.showRewarded!().then((result) => end(result.rewarded === true)).catch(() => end(false))
+      window.sdk!.showRewarded!().then((result) => done(result.rewarded === true)).catch(() => done(false))
     }),
     get pauseDue() {
       load()
       return ads.due && typeof window.sdk?.showBanner === 'function'
     },
     async pause() {
-      if (portal.pauseDue) await ads.play(10000, () => {
+      if (portal.pauseDue) await ads.play(PAUSE_START, () => {
         rewarding = false
         window.sdk!.showBanner!()
       })
@@ -200,18 +203,14 @@ function crazyGames(): Portal {
     }
   }
 
-  const show = (type: 'rewarded' | 'midgame') => ads.play(AD_START, (done) => {
-    const end = (watched: boolean) => {
-      ads.screen(false)
-      done(watched)
-    }
+  const show = (type: 'rewarded' | 'midgame') => ads.play(type === 'rewarded' ? AD_START : PAUSE_START, (done) => {
     sdk!.ad.requestAd(type, {
       adStarted: () => ads.screen(true),
-      adFinished: () => end(type === 'rewarded'),
+      adFinished: () => done(type === 'rewarded'),
       adError: (error) => {
         // Basic Launch has no ads, and a blocker won't go away: stop offering.
         if (error?.code === 'adsDisabled' || error?.code === 'adblock') offered = false
-        end(false)
+        done(false)
       },
     })
   })

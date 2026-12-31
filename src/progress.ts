@@ -73,7 +73,8 @@ export function nextSpells({ won, known }: Progress, most = 3): string[] {
 
 /** The spells for one battle, with the borrowed one in the place of another. */
 export function withLoan(equipped: string[], loan: Loan | null): string[] {
-  if (!loan) return equipped
+  // After it was won and taken into the six, it is there anyway: never twice.
+  if (!loan || equipped.includes(loan.spell)) return equipped
   const six = [...equipped]
   six[Math.min(loan.slot, six.length)] = loan.spell
   return six

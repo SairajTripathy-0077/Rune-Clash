@@ -46,7 +46,7 @@ const HELP = `
     <div><dt>Draw a rune</dt><dd>Casts its spell. A clean one hits harder.</dd></div>
     <div><dt>Hold Space on a computer</dt><dd>Blocks. On a touch screen, hold the shield button.</dd></div>
     <div><dt>Tap it just as an attack lands</dt><dd>Throws the attack back.</dd></div>
-    <div><dt>Full focus</dt><dd>Your next big spell surges. Clean runes and throwing back fill it.</dd></div>
+    <div><dt>Full focus</dt><dd>Your next spell that isn’t quick comes faster and hits harder. Clean runes and throwing back fill it.</dd></div>
   </dl>`
 
 /** What the level, the ink and the rank are for. The names are filled in when it opens. */
@@ -105,7 +105,14 @@ const WORDS = { win: 'Victory', lose: 'Defeat', draw: 'Draw' }
 export function advice(outcome: 'win' | 'lose' | 'draw', { parries, perfects }: Facts): string {
   if (!parries) return 'Block just as an attack lands, and it flies back.'
   if (!perfects) return 'Draw without rushing. A clean rune hits much harder.'
-  return outcome === 'win' ? '' : 'A quick attack breaks a curse. Keep your block for the big attacks.'
+  return outcome === 'win' ? '' : 'A quick attack breaks a curse. A big attack breaks a block you hold: tap just before it lands.'
+}
+
+/** Nothing can be pressed while an ad plays: a second offer would share its answer, and a duel would start under it. Returns what ends that. */
+function hush(el: HTMLElement): () => void {
+  const buttons = [...el.querySelectorAll('button')].filter((b) => !b.disabled)
+  for (const b of buttons) b.disabled = true
+  return () => { for (const b of buttons) b.disabled = false }
 }
 
 /** What winning this story battle brings. */
@@ -390,7 +397,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
             ${line('data-choice="book"', 'Spell book<small class="ti-new"></small>')}
             ${line('data-open="settings"', 'Settings')}
             ${line('data-open="help"', 'Help')}
-            ${gift ? line('data-gift', offer) : ''}
+            ${line('data-gift hidden', offer)}
             <p class="ti-gift" role="status"></p>
           </div>
         </div>
@@ -406,21 +413,27 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         answered = yes
         refresh()
       })
-      const claim = el.querySelector<HTMLButtonElement>('[data-gift]')
-      claim?.addEventListener('click', async () => {
-        claim.disabled = true
+      const claim = el.querySelector<HTMLButtonElement>('[data-gift]')!
+      claim.hidden = !gift()
+      // The ads load once the title is there. Their line moves the others, so not while the mouse is on them.
+      const look = setInterval(() => {
+        if (claim.hidden && !el.querySelector('.rc-list:hover')) claim.hidden = !gift()
+        if (!claim.hidden) clearInterval(look)
+      }, 1000)
+      claim.addEventListener('click', async () => {
+        const play = gift()
+        if (!play) return
+        const release = hush(el)
         claim.textContent = 'Playing the ad…'
-        const got = await gift!().catch(() => 0)
+        const got = await play().catch(() => 0)
+        release()
         el.querySelector('.ti-gift')!.textContent = got ? `${got} ink for you. Come back tomorrow.` : 'The ad didn’t finish, so no gift yet.'
         if (got) claim.remove()
-        else {
-          claim.disabled = false
-          claim.innerHTML = offer
-        }
+        else claim.innerHTML = offer
         refresh()
         el.querySelector<HTMLElement>('[data-first]')!.focus({ preventScroll: true })
       })
-      const answer = went = await asked
+      const answer = went = await asked.finally(() => clearInterval(look))
       refreshTitle = () => {}
       return answer === 'next' ? { battle: next!, hard: false } : (answer as Exclude<Choice, object>)
     },
@@ -591,8 +604,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         if (!play) return
         const note = el.querySelector('.mo-note')!
         // Nothing may start or leave the battle while the ad plays.
-        const buttons = [...el.querySelectorAll('button')]
-        for (const b of buttons) b.disabled = true
+        const release = hush(el)
         note.textContent = ''
         watch.textContent = 'Playing the ad…'
         const watched = await play().catch(() => false)
@@ -601,7 +613,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
           await lending.choose().catch(() => {})
           el.hidden = false
         } else note.textContent = 'The ad didn’t finish. You can still fight.'
-        for (const b of buttons) b.disabled = false
+        release()
         watch.innerHTML = offer
         refresh()
         el.querySelector<HTMLElement>('[data-first]')!.focus({ preventScroll: true })
@@ -700,19 +712,17 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         tick()
         timer = setInterval(tick, 1000)
       } else if (twice && typeof double === 'function') twice.addEventListener('click', async () => {
-        twice.disabled = true
+        const release = hush(el)
         twice.textContent = 'Playing the ad…'
         const watched = await double().catch(() => false)
+        release()
         el.querySelector('.mo-note')!.textContent = watched ? 'Doubled. Well earned.' : 'The ad didn’t finish, so no extra ink this time.'
         if (watched) {
           el.querySelector('.mo-ink')!.textContent = `+${2 * earned.ink}`
           twice.remove()
           first.classList.add('main') // the two need no longer look alike
           step()
-        } else {
-          twice.disabled = false
-          twice.innerHTML = offer
-        }
+        } else twice.innerHTML = offer
         first.focus({ preventScroll: true })
       })
       return (await asked.finally(() => clearInterval(timer))) as Next

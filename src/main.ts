@@ -163,6 +163,7 @@ async function start(): Promise<void> {
         loan = await book.borrow(progress, offered())
         stage.shot('fight')
       },
+      end: () => { loan = null },
     }
   }
 
@@ -185,6 +186,7 @@ async function start(): Promise<void> {
     note('story', played, began, battle, hard, lending.six)
     if (!played) return 'left'
     const { outcome } = played
+    if (outcome === 'win') lending.end()
     const level = Math.max(...battle.foes.map((f) => f.level)) + (hard ? HARD : 0)
     if (outcome === 'win') {
       count(`beat-${battle.id}`)
@@ -573,7 +575,7 @@ async function start(): Promise<void> {
     const news = account.me?.notice ?? null
     if (news && news !== told) await screens.notice(news)
     told = news
-    let choice = invited ? 'friend' as const : await screens.menu(progress, gift(), account)
+    let choice = invited ? 'friend' as const : await screens.menu(progress, gift, account)
     if (choice === 'map') {
       const chosen = await story.map(progress)
       if (!chosen) continue

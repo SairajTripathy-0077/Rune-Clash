@@ -1,6 +1,6 @@
 /* What every screen is made of. Few things: words on the live scene, one hairline, one gold accent. No frames and no ornaments. */
 :root {
-  --night: #08060f; --light: #f4f0e8; --dim: rgb(244 240 232 / .62); --line: rgb(244 240 232 / .22); --veil: rgb(8 6 15 / .78);
+  --night: #08060f; --light: #f4f0e8; --dim: rgb(244 240 232 / .76); --line: rgb(244 240 232 / .22); --veil: rgb(8 6 15 / .78);
   --gold: #e9b95c; --bad: #ff6a4d;
   /* The logo's blackletter is only for one big word at a time, never below 34px. Everything else is in the text face, never below 15px. */
   --title: 'Grenze Gotisch Variable', Georgia, serif;
