@@ -8,7 +8,7 @@ import type { Progress } from '../src/types.ts'
 
 const LEVELS = Array.from({ length: MAX_LEVEL }, (_, i) => i + 1)
 const progress = (more: Partial<Progress>): Progress => ({
-  known: STARTERS, equipped: STARTERS, won: 0, hard: [], xp: 0, points: { health: 0, mana: 0, guard: 0 }, spells: {}, ink: 0, rating: 1000, winDay: '', giftDay: '', name: 'Hazel Thistle', ...more,
+  known: STARTERS, equipped: STARTERS, won: 0, hard: [], xp: 0, points: { health: 0, mana: 0, guard: 0 }, spells: {}, ink: 0, rating: 1000, winDay: '', giftDay: '', upgradeDay: '', name: 'Hazel Thistle', ...more,
 })
 
 test('levels follow from experience, up to the last', () => {

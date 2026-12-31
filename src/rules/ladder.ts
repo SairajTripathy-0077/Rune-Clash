@@ -109,7 +109,7 @@ export const BATTLES: Battle[] = [
   },
   {
     id: 'quill', chapter: 3, kind: 'rival', twist: null, pages: ['gust-blade', 'ember-volley', 'stone-shot'],
-    line: 'Never finished a sentence, a meal or a grand spell.',
+    line: 'Never finished a sentence, a meal or a big spell.',
     foes: [foe('quill', 'Quill Hastings', 7, ['ember', 'frost-shard', 'gust-blade', 'stone-shot', 'ember-volley'], {
       ...EVEN, react: 20, draw: 126, pause: 19, fizzle: 0.2, perfect: 0.2, guard: 0.1, parry: 0.15, slop: 14, jumpy: 0, interrupt: 0.74, feint: 0, patience: 0.4,
     })],
@@ -134,7 +134,7 @@ export const BATTLES: Battle[] = [
   },
   {
     id: 'ondine', chapter: 4, kind: 'rival', twist: null, pages: ['whirlwind', 'quagmire', 'maelstrom'],
-    line: 'They say a hex took her voice. She has never been so persuasive.',
+    line: 'They say a curse took her voice. She has never been so persuasive.',
     foes: [foe('ondine', 'Ondine Vell', 10, ['frost-shard', 'whirlwind', 'steam-veil', 'quagmire', 'magma-shell', 'maelstrom'], {
       ...EVEN, react: 18, draw: 112, pause: 14, fizzle: 0.12, perfect: 0.26, guard: 0.45, parry: 0.2, slop: 11, jumpy: 0.2, interrupt: 0.65, hex: 3,
     })],
@@ -199,7 +199,7 @@ export const BATTLES: Battle[] = [
   // Three hexes, one after the other: interrupt or fall.
   {
     id: 'isaura-2', chapter: 7, kind: 'echo', twist: null, pages: [],
-    line: 'It still says please. The hexes don’t.',
+    line: 'It still says please. The curses don’t.',
     foes: [foe('isaura', 'The Seventh Echo', 17, ['frost-shard', 'magma-shell', 'whirlwind', 'steam-veil', 'quagmire'], plays(0.85, { hex: 5 }), GHOST[7])],
   },
   {

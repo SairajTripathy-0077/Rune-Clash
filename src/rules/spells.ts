@@ -44,8 +44,8 @@ const spell = (
 
 /** Times are in seconds here: windup, flight, rest. */
 export const SPELLS: Spell[] = [
-  spell('Ember', ['fire'], 'strike', 'quick', 5, 9, [0.25, 0.6, 1], null, 'A quick spark. Good for breaking a hex.'),
-  spell('Frost Shard', ['water'], 'strike', 'quick', 4, 11, [0.2, 0.45, 1], null, 'The fastest strike of all.'),
+  spell('Ember', ['fire'], 'strike', 'quick', 5, 9, [0.25, 0.6, 1], null, 'A quick spark. Good for breaking a curse.'),
+  spell('Frost Shard', ['water'], 'strike', 'quick', 4, 11, [0.2, 0.45, 1], null, 'The fastest attack of all.'),
   spell('Stone Shot', ['earth'], 'strike', 'quick', 7, 12, [0.35, 0.75, 1.4], null, 'Slower and heavier than an ember.'),
   spell('Gust Blade', ['air'], 'strike', 'quick', 4, 10, [0.25, 0.55, 1.4], 'drain', 'Cuts away a little mana.'),
 
@@ -56,18 +56,18 @@ export const SPELLS: Spell[] = [
   spell('Wisp', ['fire', 'water'], 'strike', 'normal', 13, 20, [0.5, 2.6, 4], null, 'Drifts slowly. Send something fast to land with it.'),
   spell('Firestorm', ['fire', 'air'], 'strike', 'normal', 15, 25, [0.7, 0.95, 4], null, 'Raw power, plainly announced.'),
 
-  spell('Stone Wall', ['earth', 'earth'], 'ward', 'normal', 12, 16, [0.2, 4, 4], 'reflect', 'Throws the first strike back.'),
+  spell('Stone Wall', ['earth', 'earth'], 'ward', 'normal', 12, 16, [0.2, 4, 4], 'reflect', 'Throws the first attack back.'),
   spell('Healing Tide', ['water', 'water'], 'ward', 'normal', 7, 26, [0.35, 4, 7], 'heal', 'Heals you, and shields a little.'),
-  spell('Magma Shell', ['fire', 'earth'], 'ward', 'normal', 15, 22, [0.25, 4.5, 5], 'burn', 'Whoever strikes it catches fire.'),
-  spell('Obsidian Aegis', ['fire', 'water', 'earth'], 'ward', 'grand', 32, 38, [0.6, 6, 10], 'seal', 'The only ward that also stops hexes.'),
+  spell('Magma Shell', ['fire', 'earth'], 'ward', 'normal', 15, 22, [0.25, 4.5, 5], 'burn', 'Whoever attacks it catches fire.'),
+  spell('Obsidian Aegis', ['fire', 'water', 'earth'], 'ward', 'grand', 32, 38, [0.6, 6, 10], 'seal', 'The only shield that also stops curses.'),
 
-  spell('Whirlwind', ['air', 'air'], 'hex', 'normal', 9, 22, [1.4, 0.8, 4], 'drain', 'Slips past guards and carries off mana.'),
-  spell('Steam Veil', ['fire', 'water'], 'hex', 'normal', 8, 22, [1.4, 0.85, 4], 'burn', 'Slips past guards and scalds.'),
-  spell('Quagmire', ['water', 'earth'], 'hex', 'normal', 9, 22, [1.4, 0.9, 4], 'jinx', 'Slips past guards and weakens.'),
+  spell('Whirlwind', ['air', 'air'], 'hex', 'normal', 9, 22, [1.4, 0.8, 4], 'drain', 'Goes through blocks and carries off mana.'),
+  spell('Steam Veil', ['fire', 'water'], 'hex', 'normal', 8, 22, [1.4, 0.85, 4], 'burn', 'Goes through blocks and scalds.'),
+  spell('Quagmire', ['water', 'earth'], 'hex', 'normal', 9, 22, [1.4, 0.9, 4], 'jinx', 'Goes through blocks and weakens.'),
 
-  spell('Meteor', ['fire', 'earth', 'air'], 'strike', 'grand', 28, 45, [1.5, 1, 8], 'burn', 'Falls from the sky. Breaks a held guard.', 'sky'),
-  spell('Thunderhead', ['fire', 'water', 'air'], 'strike', 'grand', 30, 45, [1.5, 0.6, 8], 'jinx', 'A long build, then no time at all. Breaks a held guard.', 'sky'),
-  spell('Maelstrom', ['water', 'earth', 'air'], 'hex', 'grand', 20, 45, [1.6, 1.1, 9], 'drain', 'A whirlpool that swallows guard and mage alike.'),
+  spell('Meteor', ['fire', 'earth', 'air'], 'strike', 'grand', 28, 45, [1.5, 1, 8], 'burn', 'Falls from the sky. Breaks a held block.', 'sky'),
+  spell('Thunderhead', ['fire', 'water', 'air'], 'strike', 'grand', 30, 45, [1.5, 0.6, 8], 'jinx', 'A long build, then no time at all. Breaks a held block.', 'sky'),
+  spell('Maelstrom', ['water', 'earth', 'air'], 'hex', 'grand', 20, 45, [1.6, 1.1, 9], 'drain', 'A whirlpool that swallows block and mage alike.'),
 ]
 
 const BY_ID = new Map(SPELLS.map((s) => [s.id, s]))

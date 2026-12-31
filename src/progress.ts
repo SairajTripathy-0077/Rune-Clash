@@ -4,7 +4,7 @@ import { earn, pointsLeft } from './rules/growth.ts'
 import { BATTLES, STARTERS } from './rules/ladder.ts'
 import { MAX_RATING, START_RATING } from './rules/rank.ts'
 import { SPELLS } from './rules/spells.ts'
-import type { Progress } from './types.ts'
+import type { Loan, Progress } from './types.ts'
 
 export const VERSION = 2
 
@@ -57,9 +57,24 @@ export function cleanProgress(raw: Record<string, any> | null): Progress {
     rating: Math.min(MAX_RATING, Math.max(START_RATING, count(raw.rating))),
     winDay: day(raw.winDay),
     giftDay: day(raw.giftDay),
+    upgradeDay: day(raw.upgradeDay),
     name: validName(raw.name) ?? newName(),
   }
   // More points than the level gives: all of them can be spent again.
   if (pointsLeft(progress) < 0 || Object.values(progress.points).some((n) => n > MAX_POINTS)) progress.points = { health: 0, mana: 0, guard: 0 }
   return progress
+}
+
+/** Spells that can be borrowed: the next ones the player could win, then those left behind on the way. */
+export function nextSpells({ won, known }: Progress, most = 3): string[] {
+  const ahead = [...BATTLES.slice(won), ...BATTLES.slice(0, won)].flatMap((b) => b.pages)
+  return [...new Set(ahead)].filter((id) => !known.includes(id)).slice(0, most)
+}
+
+/** The spells for one battle, with the borrowed one in the place of another. */
+export function withLoan(equipped: string[], loan: Loan | null): string[] {
+  if (!loan) return equipped
+  const six = [...equipped]
+  six[Math.min(loan.slot, six.length)] = loan.spell
+  return six
 }

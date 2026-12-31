@@ -193,9 +193,10 @@ export type Progress = {
   ink: number
   /** Rank in ranked duels, as a number. */
   rating: number
-  /** Local days, as 2026-12-31: of the last doubled first win, and of the last daily gift. Empty: never. */
+  /** Local days, as 2026-12-31: of the last doubled first win, the last daily gift and the last free upgrade. Empty: never. */
   winDay: string
   giftDay: string
+  upgradeDay: string
   /** The mage name others see online: made up once, never typed. */
   name: string
 }
@@ -224,6 +225,20 @@ export type Report = {
 /** What was chosen on the title screen or on the chapter map. */
 export type Choice = { battle: Battle; hard: boolean } | 'map' | 'ranked' | 'friend' | 'board' | 'account'
 
+/** A spell the player doesn't own yet, lent for one story battle in the place of one of their own. */
+export type Loan = { spell: string; slot: number }
+/** What the screen before a battle needs to offer one. It changes in place. */
+export type Lending = {
+  /** The six for this battle: the player's own, with the borrowed one among them if there is one. */
+  readonly six: string[]
+  /** The borrowed spell. null: none yet. */
+  readonly spell: string | null
+  /** Plays the ad. True once it was watched to the end. null: nothing can be offered now. */
+  readonly watch: (() => Promise<boolean>) | null
+  /** After the ad: opens the book to choose, trace and place the spell. Hide the screen meanwhile. */
+  choose(): Promise<void>
+}
+
 export interface Screens {
   settings: Settings
   /** True while a dialog is open over a duel. The fight stands still. */
@@ -248,10 +263,12 @@ export interface Screens {
   /** Waits for an opponent whose model is still on its way, behind their painting if it takes a moment. Rejects as coming does. */
   arriving(foe: { name: string; mage: string; echo: number | null }, coming: Promise<void>): Promise<void>
   /** The opponents of a story battle introduce themselves, with the special rule if there is one. Resolves with 'back', or '' when the player is ready. */
-  versus(battle: Battle, hard: boolean): Promise<string>
+  versus(battle: Battle, hard: boolean, lending: Lending): Promise<string>
   /** The player fell in a story battle and can get back up, once. price: ink it costs, null when they can't pay. ad: can be had for an ad. */
   fallen(name: string, price: number | null, ad: boolean): Promise<'ink' | 'ad' | 'no'>
   result(report: Report): Promise<Next>
+  /** Says that a short ad comes before the next duel, until it is over. Nothing here can be pressed. */
+  interlude(over: Promise<void>): Promise<void>
   /** shared: the friend plays on, so dialogs don't pause the duel. ranked: leaving counts as a loss, and the dialog says so. */
   inDuel(on: boolean, onLeave: () => void, shared?: boolean, ranked?: boolean): void
 }
@@ -287,8 +304,12 @@ export interface Portal {
   invite(code: string): string | null
   /** Rewarded ads can be offered. */
   readonly ads: boolean
-  /** Plays a rewarded ad, with the game silent and still. True only when it was watched to the end. */
+  /** Plays a rewarded ad, with the game silent and still. True only when it was watched to the end. Call it from a click. */
   reward(): Promise<boolean>
+  /** An ad nobody asked for may come now: the page has been open for a while, and so long ago was the last ad of any kind. */
+  readonly pauseDue: boolean
+  /** Plays such an ad. Only for the time between two duels with a friend. Resolves when the game can go on, also when no ad came. Never rejects. */
+  pause(): Promise<void>
   /** A duel begins or resumes, or it ends or pauses. */
   playing(on: boolean): void
   /** The portal wants silence: during an ad, or because of its own setting. */
@@ -339,10 +360,15 @@ export interface AccountScreens {
 }
 
 export interface GrimoireBook {
-  /** Read the book, practise runes, choose the pages for the next duel, spend points and ink. Saves by itself. */
-  browse(progress: Progress): Promise<void>
+  /**
+   * Read the book, practise runes, choose the spells for the next duel, spend points and ink. Saves by itself.
+   * free: today's free upgrade waits. It plays the ad and notes the day, and resolves with true: then the book raises the spell.
+   */
+  browse(progress: Progress, free: (() => Promise<boolean>) | null): Promise<void>
   /** After a win: take one of these torn pages. It is learned by drawing its rune, then bound into the book. */
   learn(progress: Progress, offered: Spell[]): Promise<void>
+  /** Choose one of these to borrow, trace it, and say which of the equipped spells it stands in for. Changes and saves nothing. */
+  borrow(progress: Progress, offered: Spell[]): Promise<Loan>
 }
 
 // ---- scenery and sound ----

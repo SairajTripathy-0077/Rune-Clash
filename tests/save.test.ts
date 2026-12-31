@@ -9,7 +9,7 @@ import type { Progress } from '../src/types.ts'
 
 const FRESH: Progress = {
   known: STARTERS, equipped: STARTERS, won: 0, hard: [], xp: 0, points: { health: 0, mana: 0, guard: 0 }, spells: {}, ink: 0,
-  rating: START_RATING, winDay: '', giftDay: '', name: expect.any(String),
+  rating: START_RATING, winDay: '', giftDay: '', upgradeDay: '', name: expect.any(String),
 }
 let kept: string | null
 const saved = (data: object, version = 2) => (kept = JSON.stringify({ version, ...data }))
@@ -42,7 +42,7 @@ test('a save from the old place is moved, and an old game that is still open can
 test('progress comes back as it was saved', () => {
   const progress: Progress = {
     known: [...STARTERS, 'meteor'], equipped: ['meteor', STARTERS[0]], won: 12, hard: ['pip', 'marrow'], xp: xpFor(9) + 3, points: { health: 5, mana: 0, guard: 3 },
-    spells: { meteor: 5, ember: 2 }, ink: 77, rating: 1234, winDay: '2026-12-27', giftDay: '2026-12-26', name: 'Hazel Thistle',
+    spells: { meteor: 5, ember: 2 }, ink: 77, rating: 1234, winDay: '2026-12-27', giftDay: '2026-12-26', upgradeDay: '2026-12-25', name: 'Hazel Thistle',
   }
   saveProgress(progress)
   expect(loadProgress()).toEqual(progress)
@@ -67,7 +67,7 @@ test('tampered data is reduced to what the rules allow', () => {
   expect([all.known.length, all.equipped.length, all.won]).toEqual([SPELLS.length, PAGES, 0])
   saved({
     known: 'meteor', equipped: {}, won: '9', hard: 'pip', xp: -5, points: [1, 2], spells: { meteor: 3, ember: 1.5, nonsense: 2, fireball: 1, ['__proto__']: 3 },
-    ink: null, rating: 'high', winDay: 20261227, giftDay: '<b>', name: '<img src=x>',
+    ink: null, rating: 'high', winDay: 20261227, giftDay: '<b>', upgradeDay: 7, name: '<img src=x>',
   })
   expect(loadProgress()).toEqual(FRESH)
   expect(validName(loadProgress().name)).not.toBeNull()
