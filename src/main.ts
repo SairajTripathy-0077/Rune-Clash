@@ -241,8 +241,7 @@ async function start(): Promise<void> {
         const price = revivePrice(level)
         const affordable = progress.ink >= price ? price : null
         let how = await screens.fallen(foe.name, affordable, portal.ads)
-        // No ad came: the other ways are still open.
-        if (how === 'ad' && !(await watch('rise'))) how = await screens.fallen(foe.name, affordable, false)
+        while (how === 'ad' && !(await watch('rise'))) how = await screens.fallen(foe.name, affordable, portal.ads, true)
         if (how === 'no') break
         if (how === 'ink') {
           progress.ink -= price

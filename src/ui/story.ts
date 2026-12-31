@@ -1,14 +1,12 @@
 // The story around the duels: the chapter map, the dialogue, and the prompts over the very first duel.
 import type { Fight, FightEvent } from '../rules/fight.ts'
-import { earn } from '../rules/growth.ts'
 import { BATTLES, HARD, type Battle } from '../rules/ladder.ts'
 import { GLYPHS } from '../rules/rune.ts'
 import { RATE, spellOf } from '../rules/spells.ts'
 import { CHAPTERS, SPEAKERS } from '../story.ts'
 import type { Line, Progress, StoryScreens } from '../types.ts'
 import { CHECK, LOCK, TYPE_ICON } from './icons.ts'
-import { TWISTS } from './screens.ts'
-import { prize } from './words.ts'
+import { TWISTS, winLine } from './screens.ts'
 import './story.css' // after the one of the screens
 
 /** Letters a second. An echo is slower. */
@@ -128,11 +126,9 @@ export function createStory(root: HTMLElement): StoryScreens {
     function about(battle: Battle): HTMLElement[] {
       const { foes, twist, chapter } = battle
       const twice = BATTLES.some((b) => b !== battle && b.chapter === chapter && foesOf(b) === foesOf(battle))
-      const spells = prize(battle, known)
-      const { ink } = earn({ mode: 'story', outcome: 'win', level: level(Math.max(...foes.map((f) => f.level))), hard })
       return [
         foes.map((f) => `${f.name}, level ${level(f.level)}`).join(', then '),
-        spells ? `New spell: ${spells}` : `Win: +${ink} ink`,
+        winLine(battle, hard, known),
         twist ? TWISTS[twist] : '',
         // The same rival twice in a chapter: the battle's own line tells them apart.
         twice ? battle.line : '',

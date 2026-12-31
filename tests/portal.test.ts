@@ -123,7 +123,7 @@ describe('crazygames', () => {
     expect(await portal.reward()).toBe(false)
     vi.useFakeTimers()
     const silent = portal.reward()
-    await vi.advanceTimersByTimeAsync(30000)
+    await vi.advanceTimersByTimeAsync(20_000)
     expect(await silent).toBe(false)
     expect(sdk.ad.requestAd).toHaveBeenCalledTimes(2)
   })
@@ -168,7 +168,7 @@ describe('crazygames', () => {
     vi.useFakeTimers()
     const { portal, sdk } = await open()
     const given = portal.reward()
-    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersByTimeAsync(20_000)
     expect(await given).toBe(false)
     const on = sdk.ad.requestAd.mock.calls[0][1]
     on.adStarted()
@@ -183,7 +183,7 @@ describe('crazygames', () => {
     const { portal, sdk } = await open()
     const asked = sdk.ad.requestAd
     void portal.reward()
-    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersByTimeAsync(20_000)
     const second = portal.reward()
     asked.mock.calls[1][1].adStarted()
     asked.mock.calls[0][1].adError({ code: 'unfilled' })
@@ -350,7 +350,7 @@ describe('own site with ads', () => {
     expect(await portal.reward()).toBe(false)
     const silent = portal.reward()
     ends() // says nothing about the ad that is still to come
-    await later(29_999)
+    await later(19_999)
     starts()
     ends()
     await later(5000)

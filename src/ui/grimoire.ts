@@ -415,7 +415,7 @@ export function createGrimoire(root: HTMLElement, sound: Pick<Sound, 'press' | '
           if (!offer || playing || !freeToUpgrade(progress, chosen.id)) return
           const spell = chosen
           playing = true
-          note = 'Playing the ad…'
+          note = 'The ad is loading…'
           numbers()
           // Above a modal dialog nothing can be drawn or pressed, and the ad has to be seen.
           dialog.close()

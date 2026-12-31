@@ -4,7 +4,7 @@ import type { Portal } from './types.ts'
 /** Milliseconds the SDK gets to start. It takes 7000 on domains where it is disabled. */
 const PATIENCE = 4000
 /** Milliseconds for an ad to start, and then to end, before it is given up. */
-const AD_START = 30000
+const AD_START = 20000
 const AD_END = 180000
 /** The same start for an ad nobody asked for: a friend is waiting. */
 const PAUSE_START = 10000

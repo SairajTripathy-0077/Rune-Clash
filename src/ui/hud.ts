@@ -52,7 +52,7 @@ type Page = { el: HTMLElement; line: HTMLElement; spell: Spell; state: string; d
 
 function page(parent: Element, spell: Spell): Page {
   const el = add(parent, 'page', `${rune(spell)}<span>${spell.name}</span><i></i>`)
-  el.title = `${spell.name}: ${spell.type}, ${spell.mana} mana`
+  el.title = `${spell.name}: ${kindOf(spell)}, ${spell.mana} mana`
   return { el, line: el.querySelector('i')!, spell, state: '', done: -1 }
 }
 

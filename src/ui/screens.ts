@@ -33,7 +33,7 @@ const BARS = 'Your health, mana and focus'
 const RIVAL = 'What the rival is casting'
 const SHOTS: Record<'wide' | 'tall', { file: string; width: number; height: number; marks: Mark[] }> = {
   wide: { file: 'art/duel.webp', width: 1280, height: 720, marks: [[10, 8, 'below', BARS], [59, 23.6, 'right', RIVAL], [49, 92, 'above', 'Your spells']] },
-  tall: { file: 'art/duel-tall.webp', width: 780, height: 1688, marks: [[16, 6.2, 'below', BARS], [65.6, 31.6, 'right', RIVAL], [50, 81, 'above', 'Your spells'], [15.4, 93, 'above', 'The block button']] },
+  tall: { file: 'art/duel-tall.webp', width: 780, height: 1688, marks: [[18, 8.8, 'below', BARS], [80, 31.6, 'right', RIVAL], [50, 75.5, 'above', 'Your spells'], [31, 93, 'above', 'The block button']] },
 }
 
 const HELP = `
@@ -46,7 +46,7 @@ const HELP = `
     <div><dt>Draw a rune</dt><dd>Casts its spell. A clean one hits harder.</dd></div>
     <div><dt>Hold Space on a computer</dt><dd>Blocks. On a touch screen, hold the shield button.</dd></div>
     <div><dt>Tap it just as an attack lands</dt><dd>Throws the attack back.</dd></div>
-    <div><dt>Full focus</dt><dd>Your next spell that isn’t quick comes faster and hits harder. Clean runes and throwing back fill it.</dd></div>
+    <div><dt>Full focus</dt><dd>Your next spell that isn’t quick is faster and stronger. Clean runes and throwing back fill it.</dd></div>
   </dl>`
 
 /** What the level, the ink and the rank are for. The names are filled in when it opens. */
@@ -422,9 +422,9 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       }, 1000)
       claim.addEventListener('click', async () => {
         const play = gift()
-        if (!play) return
+        if (!play) return void (claim.hidden = true)
         const release = hush(el)
-        claim.textContent = 'Playing the ad…'
+        claim.textContent = 'The ad is loading…'
         const got = await play().catch(() => 0)
         release()
         el.querySelector('.ti-gift')!.textContent = got ? `${got} ink for you. Come back tomorrow.` : 'The ad didn’t finish, so no gift yet.'
@@ -592,7 +592,8 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       const el = one('.rc-foe')
       const watch = el.querySelector<HTMLButtonElement>('[data-watch]')!
       const refresh = () => {
-        const lent = lending.spell && `${spellOf(lending.spell).name} is yours for this battle`
+        const out = me?.equipped.find((id) => !lending.six.includes(id))
+        const lent = lending.spell && `${spellOf(lending.spell).name} is yours for this battle${out ? `, in place of ${spellOf(out).name}` : ''}`
         el.querySelector('.mo-facts')!.innerHTML = [winLine(battle, hard, me?.known ?? []), usesLine(battle), weakness(lending.six), lent]
           .map((text) => (text ? `<p${text === lent ? ' class="mo-new"' : ''}>${text}</p>` : ''))
           .join('')
@@ -601,12 +602,15 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       refresh()
       watch.addEventListener('click', async () => {
         const play = lending.watch
-        if (!play) return
         const note = el.querySelector('.mo-note')!
+        if (!play) {
+          note.textContent = 'There is no ad right now. You can still fight.'
+          return refresh()
+        }
         // Nothing may start or leave the battle while the ad plays.
         const release = hush(el)
         note.textContent = ''
-        watch.textContent = 'Playing the ad…'
+        watch.textContent = 'The ad is loading…'
         const watched = await play().catch(() => false)
         if (watched) {
           el.hidden = true
@@ -621,13 +625,13 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       const answer = await asked
       return answer === 'back' ? answer : ''
     },
-    async fallen(name, price, ad) {
-      if (price === null && !ad) return 'no'
+    async fallen(name, price, ad, failed = false) {
+      if (price === null && !ad && !failed) return 'no'
       // No button has the focus at first: a key still meant for the duel must not choose, least of all an ad.
       return (await ask('fell', `${name} has you down`, `
         <div class="mo-words">
           <h1 class="mo-name">You fell</h1>
-          <p class="mo-line">Get up with half your health? Only once.</p>
+          <p class="mo-line">${failed ? `The ad didn’t finish.${price === null && !ad ? '' : ' You can still get up.'}` : 'Get up with half your health? Only once.'}</p>
           <div class="rc-list" role="group" aria-label="Get up?" tabindex="-1" data-first>
             ${price === null ? '' : button('data-choice="ink"', `Get up: pay ${price}${me ? ` of your ${me.ink}` : ''} ink`)}
             ${ad ? button('data-choice="ad"', `${AD}Get up: watch an ad`) : ''}
@@ -713,7 +717,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         timer = setInterval(tick, 1000)
       } else if (twice && typeof double === 'function') twice.addEventListener('click', async () => {
         const release = hush(el)
-        twice.textContent = 'Playing the ad…'
+        twice.textContent = 'The ad is loading…'
         const watched = await double().catch(() => false)
         release()
         el.querySelector('.mo-note')!.textContent = watched ? 'Doubled. Well earned.' : 'The ad didn’t finish, so no extra ink this time.'

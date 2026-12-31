@@ -39,8 +39,9 @@ test('the spells to borrow are the next ones to win, and never one already owned
 
 test('a borrowed spell stands in for one, and the player’s own six stay as they are', () => {
   const own = ['ember', 'fireball']
-  expect(withLoan(own, { spell: 'meteor', slot: 0 })).toEqual(['meteor', 'fireball'])
-  expect(withLoan(own, { spell: 'meteor', slot: 5 })).toEqual(['ember', 'fireball', 'meteor'])
+  expect(withLoan(own, { spell: 'meteor', slot: 0 })).toEqual(['ember', 'fireball', 'meteor']) // there is room
+  const six = SPELLS.slice(0, 6).map((s) => s.id)
+  expect(withLoan(six, { spell: 'meteor', slot: 0 })).toEqual(['meteor', ...six.slice(1)])
   expect(withLoan(own, null)).toBe(own)
   expect(withLoan(own, { spell: 'fireball', slot: 0 })).toEqual(own) // won and taken into the six since
   expect(own).toEqual(['ember', 'fireball'])

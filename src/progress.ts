@@ -76,6 +76,6 @@ export function withLoan(equipped: string[], loan: Loan | null): string[] {
   // After it was won and taken into the six, it is there anyway: never twice.
   if (!loan || equipped.includes(loan.spell)) return equipped
   const six = [...equipped]
-  six[Math.min(loan.slot, six.length)] = loan.spell
+  six[six.length < PAGES ? six.length : loan.slot] = loan.spell // nothing has to go while there is room
   return six
 }

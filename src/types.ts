@@ -266,8 +266,8 @@ export interface Screens {
   arriving(foe: { name: string; mage: string; echo: number | null }, coming: Promise<void>): Promise<void>
   /** The opponents of a story battle introduce themselves, with the special rule if there is one. Resolves with 'back', or '' when the player is ready. */
   versus(battle: Battle, hard: boolean, lending: Lending): Promise<string>
-  /** The player fell in a story battle and can get back up, once. price: ink it costs, null when they can't pay. ad: can be had for an ad. */
-  fallen(name: string, price: number | null, ad: boolean): Promise<'ink' | 'ad' | 'no'>
+  /** The player fell in a story battle and can get back up, once. price: ink it costs, null when they can't pay. ad: can be had for an ad. failed: the ad they chose didn't finish. */
+  fallen(name: string, price: number | null, ad: boolean, failed?: boolean): Promise<'ink' | 'ad' | 'no'>
   result(report: Report): Promise<Next>
   /** Says that a short ad comes before the next duel, until it is over. Nothing here can be pressed. */
   interlude(over: Promise<void>): Promise<void>

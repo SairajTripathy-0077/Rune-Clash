@@ -11,7 +11,7 @@ export const ARTS: Record<string, Art> = Object.fromEntries([
   art('pip', 'Pip Tallow', 'He can’t read his own pages. He throws them anyway.'),
   art('marrow', 'Sister Marrow', 'Whoever reads her missing page stops sleeping.'),
   art('quill', 'Quill Hastings', 'He knows how the story ends. He never gets that far.'),
-  art('ondine', 'Ondine Vell', 'A hex did not take her voice. The last page did.'),
+  art('ondine', 'Ondine Vell', 'A curse did not take her voice. The last page did.'),
   art('corvane', 'Lord Corvane', 'Everything has a price. The truth costs a little more.'),
   art('bramm', 'Bramm the Late', 'He came too late that night, and brought the roof down trying.'),
   art('vesper', 'Archmage Vesper', 'She tore the book apart to keep something asleep.'),
