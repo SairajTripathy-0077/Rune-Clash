@@ -12,8 +12,10 @@ function arena(server: Server): (request: IncomingMessage, response: ServerRespo
 }
 
 export default defineConfig(({ mode }) => {
-  const crazy = mode === 'crazygames'
+  // Two versions for CrazyGames: `crazygames` for their trial, which has no ads, and `crazygames-ads` for after it.
+  const crazy = mode.startsWith('crazygames')
   if (crazy) process.env.VITE_PORTAL = 'crazygames'
+  if (mode === 'crazygames') process.env.VITE_TRIAL = '1'
   // A static site can't run the relay itself. render.yaml passes on where it is; without that, this is where it should be.
   if (crazy || process.env.RENDER_SERVICE_TYPE === 'static') process.env.VITE_RELAY ||= 'https://runeclash-relay.onrender.com'
 

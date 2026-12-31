@@ -8,6 +8,7 @@ import { createSound } from './audio.ts'
 import { botDuel } from './bot.ts'
 import { callFriend, codeIn, findOpponent, newCode, wakeRelay, type Friend } from './friend.ts'
 import { portal } from './portal.ts'
+import { nextSpells, withLoan } from './progress.ts'
 import { newFight, revive, step, type Fight, type FightEvent, type Input } from './rules/fight.ts'
 import { earn, firstWin, GIFT, levelOf, powerAt, powerOf, revivePrice } from './rules/growth.ts'
 import { BATTLES, HARD, type Battle, type Foe } from './rules/ladder.ts'
@@ -21,7 +22,7 @@ import { createMage } from './scene/mage.ts'
 import { createStage } from './scene/stage.ts'
 import { createVfx } from './scene/vfx.ts'
 import { STORY } from './story.ts'
-import { PLAYER_X, RIVAL_X, type Facts, type Line, type Mage, type Mode, type Next, type Report, type Settings } from './types.ts'
+import { PLAYER_X, RIVAL_X, type Facts, type Lending, type Line, type Loan, type Mage, type Mode, type Next, type Report, type Settings } from './types.ts'
 import { createAccountScreens } from './ui/account.ts'
 import { createGrimoire } from './ui/grimoire.ts'
 import { createHands } from './ui/hands.ts'
@@ -55,6 +56,8 @@ declare global {
 }
 /** Tells the counter that something happened. It counts people, not how often they did it. */
 const count = (...events: string[]) => { for (const path of events) window.goatcounter?.count?.({ path, event: true }) }
+/** Plays a rewarded ad, and counts which offers players take. */
+const watch = async (offer: string) => (await portal.reward()) && (count(`ad-${offer}`), true)
 const today = () => new Date().toLocaleDateString('sv') // 2026-12-31, in local time
 
 /** How far the loading screen's bar has come, 0-1. index.html draws it. */
@@ -99,7 +102,7 @@ async function start(): Promise<void> {
   })
   const browse = async () => {
     stage.shot('book')
-    await book.browse(progress)
+    await book.browse(progress, freeUpgrade())
     stage.shot(friend ? 'fight' : 'title')
     friend?.show({ ...hand(), ready: false })
   }
@@ -135,34 +138,51 @@ async function start(): Promise<void> {
 
   /** One battle after the other, until the player has had enough. */
   async function campaign(battle: Battle, hard: boolean): Promise<void> {
-    for (let told = false; ;) {
-      const next = await fightStory(battle, hard, told)
+    for (let told = false, lending = lend(); ;) {
+      const next = await fightStory(battle, hard, told, lending)
       if (next === 'left') return
       told = next === 'again'
       if (told) continue
       const after = BATTLES[BATTLES.indexOf(battle) + 1]
       if (!after || hard) return
       battle = after
+      lending = lend()
+    }
+  }
+
+  /** The six for a battle, one of which can be borrowed for an ad. Nothing of it is saved. */
+  function lend(): Lending {
+    let loan: Loan | null = null
+    const offered = () => nextSpells(progress).map(spellOf)
+    return {
+      get six() { return withLoan(progress.equipped, loan) },
+      get spell() { return loan?.spell ?? null },
+      get watch() { return !loan && portal.ads && offered().length ? () => watch('borrow') : null },
+      async choose() {
+        stage.shot('book')
+        loan = await book.borrow(progress, offered())
+        stage.shot('fight')
+      },
     }
   }
 
   const summon = (foe: Pick<Foe, 'name' | 'mage' | 'echo'>) => screens.arriving(foe, rival.wear(foe.mage, foe.echo))
 
-  /** told: the player has just heard what comes before. 'ladder' only after a win: on to the next one. */
-  async function fightStory(battle: Battle, hard: boolean, told: boolean): Promise<Next | 'left'> {
+  /** told: the player has just heard what comes before. lending: for as long as they try this battle. 'ladder' only after a win: on to the next one. */
+  async function fightStory(battle: Battle, hard: boolean, told: boolean, lending: Lending): Promise<Next | 'left'> {
     const fresh = BATTLES.indexOf(battle) === progress.won
     const { before, after } = STORY[battle.id]
     if (!told && !hard) await talk(before, battle.foes[0])
     await summon(battle.foes[0])
     pose('fight')
     if (battle.kind !== 'lesson') { // where a new player learns by playing, at once
-      if ((await screens.versus(battle, hard)) === 'back') return 'left'
+      if ((await screens.versus(battle, hard, lending)) === 'back') return 'left'
       pose('fight') // the pages can be changed there, and the book moves the camera
     }
     count('duel', `duel-${battle.id}`)
     const began = performance.now()
-    const played = await meetAll(battle, hard)
-    note('story', played, began, battle, hard)
+    const played = await meetAll(battle, hard, lending.six)
+    note('story', played, began, battle, hard, lending.six)
     if (!played) return 'left'
     const { outcome } = played
     const level = Math.max(...battle.foes.map((f) => f.level)) + (hard ? HARD : 0)
@@ -197,7 +217,7 @@ async function start(): Promise<void> {
   }
 
   /** Every opponent of a battle in turn. The player keeps their health, and can get back up once. */
-  async function meetAll({ id, kind, foes, twist }: Battle, hard: boolean): Promise<Played | null> {
+  async function meetAll({ id, kind, foes, twist }: Battle, hard: boolean, six: string[]): Promise<Played | null> {
     const facts: Facts = { seconds: 0, parries: 0, perfects: 0 }
     let played: Played | null = null
     let canRise = kind !== 'lesson'
@@ -209,18 +229,18 @@ async function start(): Promise<void> {
       const level = foe.level + (hard ? HARD : 0)
       const pages: string[] = foe.book ?? progress.equipped
       const style: Style = hard ? { ...foe.style, react: Math.round(foe.style.react * 0.8), fizzle: foe.style.fizzle / 2 } : foe.style
-      const fight = newFight([progress.equipped, pages], { powers: [powerOf(progress), powerAt(level, pages)], twist, start: played?.health })
+      const fight = newFight([six, pages], { powers: [powerOf(progress), powerAt(level, pages)], twist, start: played?.health })
       const lesson = kind === 'lesson' ? story.lesson() : null
       const advance = local(fight, createRival(style, Math.floor(Math.random() * 2 ** 31)), lesson?.see)
       for (;;) {
-        played = await play(foe.name, advance, facts, { veiled: twist === 'veiled', rival: foe })
+        played = await play(foe.name, advance, facts, { veiled: twist === 'veiled', rival: foe, six })
         if (played?.outcome !== 'lose' || !canRise) break
         canRise = false
         const price = revivePrice(level)
         const affordable = progress.ink >= price ? price : null
         let how = await screens.fallen(foe.name, affordable, portal.ads)
         // No ad came: the other ways are still open.
-        if (how === 'ad' && !(await portal.reward())) how = await screens.fallen(foe.name, affordable, false)
+        if (how === 'ad' && !(await watch('rise'))) how = await screens.fallen(foe.name, affordable, false)
         if (how === 'no') break
         if (how === 'ink') {
           progress.ink -= price
@@ -397,6 +417,7 @@ async function start(): Promise<void> {
       const played = await play(name, (read, show) => advance(clock.realDt * RATE, read, show), { seconds: 0, parries: 0, perfects: 0 })
       note('friend', played, began)
       if (!played || (await report(played, name, 'friend', level, false)) === 'ladder') break
+      if (portal.pauseDue && !over.aborted) await screens.interlude(portal.pause())
     }
     const news: string = over.reason ?? ''
     friend.hangUp()
@@ -415,7 +436,7 @@ async function start(): Promise<void> {
   }
 
   /** From the countdown to the last blow. advance runs the ticks that are due. facts are added to. null: someone left. */
-  async function play(name: string, advance: Advance, facts: Facts, { veiled = false, ranked = false, rival = { mage: 'friend', echo: null } as { mage: string; echo: number | null } } = {}): Promise<Played | null> {
+  async function play(name: string, advance: Advance, facts: Facts, { veiled = false, ranked = false, six = progress.equipped, rival = { mage: 'friend', echo: null } as { mage: string; echo: number | null } } = {}): Promise<Played | null> {
     let left = false
     let cast: Input['cast'] = null
 
@@ -430,7 +451,7 @@ async function start(): Promise<void> {
     hud.shout('Duel!')
     sound.count(0)
 
-    hands.open(progress.equipped.map(spellOf), {
+    hands.open(six.map(spellOf), {
       rune(page, tier) {
         cast = { page, tier }
         if (tier === 'perfect') facts.perfects++
@@ -488,11 +509,11 @@ async function start(): Promise<void> {
   }
 
   /** For the statistics on the admin page. played: null when they left in the middle. */
-  function note(mode: 'story' | 'friend', played: Played | null, began: number, battle: Battle | null = null, hard = false): void {
+  function note(mode: 'story' | 'friend', played: Played | null, began: number, battle: Battle | null = null, hard = false, six = progress.equipped): void {
     const { seconds, parries, perfects } = played?.facts ?? { seconds: Math.round((performance.now() - began) / 1000), parries: 0, perfects: 0 }
     account.report({
       mode, battle: battle?.id ?? null, hard, outcome: played?.outcome ?? null, seconds, parries, perfects,
-      level: levelOf(progress.xp), book: progress.equipped, health: played?.percent ?? 0,
+      level: levelOf(progress.xp), book: six, health: played?.percent ?? 0,
     })
   }
 
@@ -510,7 +531,7 @@ async function start(): Promise<void> {
     saveProgress(progress)
     const gap = OFFER_GAP - (performance.now() - offered) / 1000
     const double = !portal.ads || !earned.ink ? null : gap > 0 ? Math.ceil(gap) : async () => {
-      if (!(await portal.reward())) return false
+      if (!(await watch('double'))) return false
       offered = performance.now()
       progress.ink += earned.ink
       saveProgress(progress)
@@ -521,11 +542,18 @@ async function start(): Promise<void> {
 
   /** Once a day, for an ad. */
   const gift = () => (portal.ads && progress.giftDay !== today() ? async () => {
-    if (!(await portal.reward())) return 0
+    if (!(await watch('gift'))) return 0
     progress.giftDay = today()
     progress.ink += GIFT
     saveProgress(progress)
     return GIFT
+  } : null)
+
+  /** Once a day, for an ad, a spell gets a level for free. The book does that. */
+  const freeUpgrade = () => (portal.ads && progress.upgradeDay !== today() ? async () => {
+    if (!(await watch('upgrade'))) return false
+    progress.upgradeDay = today()
+    return true
   } : null)
 
   loaded(0.95) // the bar glides there while the graphics chip gets ready

@@ -40,3 +40,5 @@ services:
           name: runeclash-relay
           type: web
           envVarKey: RENDER_EXTERNAL_URL
+      - key: VITE_GAMEMONETIZE # the game's id at GameMonetize, who pay for the ads. Not a secret. Empty turns the ads off
+        value: ""

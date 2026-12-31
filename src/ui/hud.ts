@@ -6,6 +6,7 @@ import { GLYPHS } from '../rules/rune.ts'
 import { RATE, spellOf, type Spell, type SpellType } from '../rules/spells.ts'
 import type { Hud, ScreenPoint } from '../types.ts'
 import { ELEMENT_COLOR, ELEMENT_ICON, ink, TYPE_ICON } from './icons.ts'
+import { kindOf } from './words.ts'
 
 /** Ticks before landing from which the block ring is shown. */
 const WARNING = 60
@@ -76,7 +77,7 @@ export function createHud(root: HTMLElement): Hud {
       `<div class="who"><span class="name"></span><i class="focus" title="Focus"><i></i></i></div>
       <div class="line health" role="img"><i class="ghost"></i><i class="fill"></i></div>
       <div class="line mana" title="Mana"><i></i></div>
-      <div class="line guard" title="Guard"><i></i></div>
+      <div class="line guard" title="Block"><i></i></div>
       <div class="who"><span class="burn" hidden>Burning</span><span class="jinx" hidden>Jinxed</span></div>`,
     )
     const find = (s: string) => el.querySelector<HTMLElement>(s)!
@@ -206,7 +207,7 @@ export function createHud(root: HTMLElement): Hud {
         tell.classList.add(spell.type, spell.weight)
         weave.innerHTML = spell.weave.map((e) => `<i style="color:${ELEMENT_COLOR[e]}">${icon(ELEMENT_ICON[e], '')}</i>`).join('')
         what.textContent = spell.name
-        news.textContent = `Rival casts ${spell.name}, ${spell.type}`
+        news.textContent = `Rival casts ${spell.name}, ${kindOf(spell)}`
       }
       if (state) tell.classList.add('on')
     }
@@ -298,7 +299,7 @@ export function createHud(root: HTMLElement): Hud {
         if (event.side === 0) buzz(15)
         say(event.side, event.back ? 'Thrown back' : 'Perfect', 'good')
       } else if (event.type === 'drop' && event.reason === 'hit') say(event.side, 'Interrupted', 'bad')
-      else if (event.type === 'guarded') say(event.side, event.broken ? 'Guard broken' : 'Blocked', event.broken ? 'bad' : '')
+      else if (event.type === 'guarded') say(event.side, event.broken ? 'Block broken' : 'Blocked', event.broken ? 'bad' : '')
       else if (event.type === 'absorb') say(event.side, 'Blocked')
       else if (event.type === 'refused' && event.side === 0) {
         say(0, { mana: 'Not enough mana', rest: 'Resting', staggered: 'Staggered' }[event.reason])

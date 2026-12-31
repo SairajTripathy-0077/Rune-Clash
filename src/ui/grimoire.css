@@ -1,8 +1,8 @@
-/* The grimoire: words and one rune of light over the darkened scene. */
+/* The spell book: words and one rune of light over the darkened scene. */
 .gr {
   position: fixed; inset: 0; box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; overflow: hidden; pointer-events: auto;
   padding: max(28px, env(safe-area-inset-top)) max(64px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(64px, env(safe-area-inset-left));
-  display: grid; grid-template: auto minmax(0, 1fr) / 500px minmax(0, 1fr); gap: 22px 72px;
+  display: grid; grid-template: auto minmax(0, 1fr) / 600px minmax(0, 1fr); gap: 22px 56px;
   background: linear-gradient(to right, rgb(8 6 15 / .88), rgb(8 6 15 / .72)); color: var(--light); font: 500 18px/1.4 var(--text); animation: gr-fade .2s ease-out;
 }
 .gr:not([open]) { display: none; }
@@ -15,6 +15,8 @@
 .gr-dim { font-size: 16px; }
 .gr-signs { display: inline-flex; gap: 4px; margin-right: 8px; vertical-align: -2px; }
 .gr-signs svg { width: 16px; height: 16px; }
+.gr-type { width: 1em; height: 1em; flex: none; margin-right: 8px; vertical-align: -.12em; }
+.gr h2 .gr-signs { margin: 0 0 0 6px; vertical-align: 0; }
 
 .gr-rune { display: block; width: 100%; height: 100%; overflow: visible; }
 .gr :is(.gr-glow, .gr-light, .gr-tracer, .gr-line) { fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -35,21 +37,21 @@
 /* ---- the words ---- */
 .gr-left { min-height: 0; margin-left: -10px; display: grid; grid-template-columns: 220px 1fr; gap: 32px; }
 .gr-six, .gr-others { min-height: 0; overflow-y: auto; scrollbar-width: none; }
-.gr-six .gr-dim { padding: 0 10px 8px; }
-.gr-six ol + .gr-dim { padding-top: 12px; }
-.gr-others { padding-top: 30px; }
+.gr .gr-head { padding: 0 10px 6px; font-size: 16px; font-weight: 500; line-height: 1.4; color: var(--dim); }
+.gr-others ul + .gr-head { padding-top: 14px; }
+.gr-six ol + .gr-dim { padding: 12px 10px 0; }
 .gr-row { box-sizing: border-box; width: 100%; min-height: 40px; padding: 0 10px; display: flex; align-items: center; border: 0; border-radius: 2px; background: none; color: rgb(244 240 232 / .8); font: inherit; text-align: left; cursor: pointer; outline: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-.gr-row .gr-signs { width: 60px; margin: 0; flex: none; justify-content: flex-end; order: 1; margin-left: auto; }
-.gr-row small { order: 2; font-size: 15px; }
+.gr-row { white-space: nowrap; }
+.gr-row .gr-signs { margin: 0 0 0 auto; padding-left: 8px; flex: none; }
+.gr-row .gr-type { width: 16px; height: 16px; }
+.gr-row small { margin-left: auto; padding-left: 10px; font-size: 15px; font-weight: 500; }
 .gr-ready { color: var(--light); font-weight: 700; }
 .gr-far { opacity: .6; }
-.gr-row.gr-far .gr-signs { display: none; }
-.gr-row small { margin-left: auto; }
 .gr button.gr-row:hover { background: rgb(244 240 232 / .09); opacity: 1; }
 .gr button.gr-row:focus-visible { box-shadow: inset 0 0 0 2px var(--light); opacity: 1; }
 .gr-row[aria-current=true] { color: var(--gold); opacity: 1; }
 [data-swapping] .gr-others { opacity: .25; pointer-events: none; }
-:is([data-swapping], [data-stage=bound]) .gr-six .gr-dim { color: var(--gold); }
+.gr:is([data-swapping], [data-stage=bound]) .gr-six .gr-head { color: var(--gold); }
 
 /* ---- the chosen spell ---- */
 .gr-right { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
@@ -58,7 +60,11 @@
 .gr-facts { display: flex; flex-wrap: wrap; gap: 4px 28px; color: var(--dim); }
 .gr-facts b { color: var(--light); font-size: 22px; }
 .gr-grow, .gr-actions { display: flex; align-items: center; gap: 12px; min-height: 46px; white-space: nowrap; }
-.gr-grow span { white-space: normal; }
+.gr-grow { flex-direction: column; align-items: flex-start; gap: 6px; white-space: normal; }
+/* The free way and the ink way are the same size. */
+.gr-buys { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; grid-auto-columns: minmax(0, 240px); gap: 2px 12px; width: 100%; }
+.gr-buys .ui-button { padding-inline: 6px; font-size: 17px; }
+.gr-buys span { text-align: center; }
 .gr .gr-back { display: none; }
 
 .gr-field { position: relative; height: 100%; touch-action: none; cursor: crosshair; }
@@ -84,7 +90,9 @@
 .gr[data-view=mage] { background: linear-gradient(to left, rgb(8 6 15 / .9) 30%, transparent 75%); }
 [data-view=mage] .gr-left { visibility: hidden; }
 [data-view=mage] .gr-right { justify-self: end; width: 100%; max-width: 420px; justify-content: center; }
-.gr-points { margin-top: 28px; }
+.gr-pointline { margin-top: 28px; display: flex; flex-direction: column; gap: 6px; }
+.gr-more { grid-column: 1 / -1; margin-top: 4px !important; }
+.gr-attributes .gr-more { font-size: 16px; color: var(--dim); }
 .gr-points b { font-size: 36px; color: var(--gold); margin-right: 4px; }
 .gr-attributes { display: flex; flex-direction: column; gap: 14px; }
 .gr-attributes li { display: grid; grid-template-columns: 1fr 46px; align-items: center; column-gap: 20px; }
@@ -121,20 +129,22 @@
 /* ---- a phone held upright: the list, then the spell ---- */
 @media (max-aspect-ratio: 1/1) {
   .gr { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: max(14px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
-  .gr-row { min-height: 46px; padding: 0; }
+  .gr-row { min-height: 46px; padding: 0 6px; }
   .gr-left { display: block; margin: 0; overflow-y: auto; scrollbar-width: none; }
   .gr-six, .gr-others { overflow: visible; }
-  .gr-six .gr-dim { padding-inline: 0; }
+  .gr .gr-head, .gr-six ol + .gr-dim { padding-inline: 6px; }
   .gr .gr-six { margin: 0; }
-  .gr .gr-six .quiet { margin-left: -10px; }
   .gr-others { padding-top: 14px; }
+  .gr-buys { grid-auto-columns: minmax(0, 1fr); }
   [data-view=spells]:is([data-page=left], [data-swapping]) .gr-right, [data-view=spells][data-page=right]:not([data-swapping]) .gr-left, [data-swapping] .gr-others, [data-view=mage] .gr-left { display: none; }
   .gr .gr-back { display: block; align-self: flex-start; }
-  .gr-right { justify-content: space-between; }
+  /* The margin and padding keep focus rings and pulled-out words clear of the scrolling edge. */
+  .gr-right { justify-content: space-between; margin-inline: -10px; padding-inline: 10px; overflow-y: auto; scrollbar-width: none; }
+  .gr .gr-right > .gr-back { margin: 0; }
   /* It stays square when it has to shrink: the drawing is measured by its width. */
   .gr-patch { flex: 0 1 min(100vw - 48px, 46vh); align-self: center; }
-  .gr[data-view=mage] { background: linear-gradient(to top, rgb(8 6 15 / .92) 55%, transparent 90%); }
-  [data-view=mage] .gr-right { grid-row: 2; max-width: none; justify-content: flex-end; }
+  .gr[data-view=mage] { background: linear-gradient(rgb(8 6 15 / .85) 8%, transparent 20%), linear-gradient(to top, rgb(8 6 15 / .92) 60%, transparent 92%); }
+  [data-view=mage] .gr-right { grid-row: 2; max-width: none; justify-content: safe flex-end; overflow-y: auto; scrollbar-width: none; }
   .gr:not([data-stage=browse]) .gr-right { flex-direction: column; gap: 28px; }
   .gr:not([data-stage=browse]) .gr-side { width: 100%; }
   .gr:not([data-stage=browse]) .gr-patch { width: min(100%, 38vh); }
@@ -143,25 +153,44 @@
   .gr-sheet .gr-rune { grid-area: rune; width: 110px; height: 110px; margin: 0; align-self: center; }
 }
 
+@media (max-aspect-ratio: 1/1) and (max-height: 700px) {
+  [data-view=mage] .gr-right { gap: 6px; }
+  /* Back moves beside the drawing, which must stay big enough to draw on. */
+  [data-view=spells] .gr-right { position: relative; }
+  .gr[data-view=spells] .gr-back { position: absolute; top: 0; left: 0; z-index: 1; }
+  [data-view=spells] .gr-patch { min-height: 150px; }
+  [data-view=spells] :is(.gr-right, .gr-side) { gap: 5px; }
+  .gr-facts { gap: 2px 12px; font-size: 16px; }
+  .gr-facts b { font-size: 18px; }
+  [data-stage=bound] .gr-patch:has(+ .gr-side .gr-six) { display: none; }
+  .gr-pointline { margin-top: 0; gap: 0; }
+  .gr-attributes { gap: 6px; }
+}
+
 /* ---- a phone on its side ---- */
 @media (max-height: 520px) and (min-aspect-ratio: 1/1) {
   .gr { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: max(8px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(32px, env(safe-area-inset-left)); font-size: 17px; }
   .gr :is(h1, h2) { font-size: 28px; }
   .gr-row { min-height: 44px; }
   .gr-left { grid-template-columns: 1fr 2fr; }
-  .gr-six .gr-dim { padding-bottom: 2px; }
+  .gr .gr-head { padding-bottom: 0; }
   .gr-six ol + .gr-dim { display: none; }
-  .gr-others { padding-top: 24px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; align-content: start; }
   [data-view=spells]:is([data-page=left], [data-swapping]) .gr-right, [data-view=spells][data-page=right]:not([data-swapping]) .gr-left, [data-view=mage] .gr-left, [data-swapping] .gr-others { display: none; }
   .gr[data-swapping] .gr-six .quiet { position: absolute; right: max(32px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); }
   [data-view=spells] .gr-right { flex-direction: row; gap: 48px; align-items: center; }
+  [data-view=spells] .gr-side { flex: 0 1 auto; min-width: 0; }
   .gr .gr-back { display: block; position: absolute; right: max(32px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); }
   .gr .gr-patch { flex: none; width: min(300px, 76vh); align-self: center; }
   .gr-side { gap: 6px; }
-  [data-view=mage] .gr-right { max-width: 380px; gap: 6px; }
-  .gr-points { margin-top: 0; }
+  [data-view=mage] .gr-right { max-width: 420px; gap: 4px; justify-content: safe center; overflow-y: auto; scrollbar-width: none; }
+  .gr-pointline { margin-top: 0; flex-direction: row; align-items: baseline; justify-content: space-between; }
+  [data-view=mage] .gr-actions { min-height: 44px; }
   .gr-points b { font-size: 26px; }
   .gr-attributes { gap: 4px; }
+  .gr-attributes p { font-size: 18px; line-height: 1.2; }
+  .gr-attributes li { column-gap: 12px; }
+  .gr-attributes .ui-button { grid-row: 1 / 4; }
+  .gr-attributes .gr-more { grid-column: 1; font-size: 14px; margin-top: 0 !important; }
   .gr:not([data-stage=browse]) .gr-right { gap: 48px; }
   .gr:not([data-stage=browse]) .gr-side { gap: 6px; }
   .gr[data-stage=choose] .gr-right { gap: 8px; }

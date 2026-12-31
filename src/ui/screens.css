@@ -17,6 +17,7 @@
 .rc-title h1 { position: absolute; top: max(5vh, env(safe-area-inset-top)); left: calc(var(--edge) - 12px); width: min(280px, 37vh); line-height: 0; }
 .rc-title h1 svg { width: 100%; height: auto; overflow: visible; }
 .rc-title .rc-list { position: absolute; left: var(--edge); bottom: calc(var(--foot) - 10px); gap: 0; align-items: flex-start; }
+.ti-group { display: flex; flex-direction: column; align-items: flex-start; }
 .ti-line { display: flex; align-items: baseline; gap: 14px; min-height: 44px; padding: 7px 0; font-size: 22px; line-height: 30px; color: var(--dim); text-align: left; white-space: nowrap; text-shadow: 0 1px 8px var(--night); transition: color .12s; }
 .ti-line[data-first] { margin-bottom: 6px; font-size: 32px; }
 .ti-line .rc-ad { align-self: center; margin-right: -4px; }
@@ -27,9 +28,8 @@
 .ti-line::before { content: ''; position: absolute; left: -18px; top: 11px; bottom: 11px; width: 2px; background: var(--gold); opacity: 0; transition: opacity .12s; }
 .ti-line:is(:hover, :focus)::before { opacity: 1; }
 .rc-list:has(.ti-line:hover) .ti-line:focus:not(:hover)::before { opacity: 0; }
-.ti-line:not(:hover, :focus) .ti-rank { opacity: 0; }
-/* Something can be spent in the book. */
-.ti-new { align-self: center; width: 7px; height: 7px; margin-left: -4px; border-radius: 50%; background: var(--gold); }
+/* Something waits in the book. */
+.ti-line .ti-new { color: var(--gold); }
 .ti-new[hidden] { display: none; }
 .ti-gift { font-size: 18px; }
 /* Who is playing: the name leads to their account. */
@@ -40,18 +40,21 @@
 .ti-sign { font-size: inherit; color: var(--gold); }
 .ti-sign[hidden] { display: none; }
 .ti-account:is(:hover, :focus-visible) .ti-name { box-shadow: inset 0 -2px var(--gold); }
-.ti-level { display: flex; gap: 20px; }
+.ti-level { display: flex; align-items: center; gap: 20px; min-height: 44px; }
+.ti-level:is(:hover, :focus-visible) { box-shadow: inset 0 -2px var(--gold); }
 
 /* ---- waiting: for the arena, a friend, or anyone at all ---- */
 .wa-box { position: absolute; left: var(--edge); right: var(--edge); bottom: var(--foot); display: grid; gap: 16px; }
 .wa-line { display: flex; justify-content: space-between; gap: 20px; font-size: 22px; }
 .wa-line time { color: var(--dim); font-variant-numeric: tabular-nums; }
+.wa-stake { color: var(--dim); text-wrap: pretty; }
 .rc-lobby .ui-bar::after { transition: transform 1s linear; }
 .rc-lobby .rc-list { flex-direction: row; gap: 28px; }
 :is(.rc-lobby, .rc-meet) .quiet { padding-inline: 0; min-width: 44px; text-align: left; }
 :is(.rc-lobby, .rc-meet) .quiet:is(:hover, :focus-visible) { background: none; }
 :is(.rc-lobby, .rc-meet) .quiet:focus-visible { box-shadow: inset 0 -2px 0 var(--gold); }
 .rc-lobby:not(.rc-asleep) .ui-bar, .rc-asleep :is(.wa-code, details, [data-copy]) { display: none; }
+.rc-asleep .ui-scrim { background: linear-gradient(to top, rgb(8 6 15 / .9), rgb(8 6 15 / .7) 48%, transparent 78%); }
 /* Most calls are answered before it fades in. */
 .rc-asleep { animation-delay: .5s; animation-fill-mode: backwards; }
 
@@ -74,14 +77,19 @@
 
 /* ---- two friends, each with their book ---- */
 .rc-meet { padding: 0; background: linear-gradient(to right, rgb(8 6 15 / .8), transparent 45%, transparent 55%, rgb(8 6 15 / .8)); }
-.me-side { position: absolute; left: var(--edge); bottom: calc(var(--foot) + 80px); width: calc(50% - var(--edge) - 12px); }
+.me-side { position: absolute; left: var(--edge); bottom: calc(var(--foot) + 112px); width: calc(50% - var(--edge) - 12px); }
 .me-side + .me-side { left: auto; right: var(--edge); text-align: right; }
 .me-side h2 { font: 700 clamp(34px, 4.6vw, 60px)/.95 var(--title); overflow-wrap: anywhere; }
 .me-side p { margin: 8px 0 20px; }
 .me-side:not(.me-ready) p, .me-side li { color: var(--dim); }
 .me-ready p { color: var(--gold); }
 .me-side ul { list-style: none; line-height: 30px; }
-.rc-meet .rc-list { position: absolute; left: var(--edge); bottom: var(--foot); flex-direction: row; gap: 28px; }
+.me-side li .rc-icon { font-size: .8em; }
+.rc-meet .rc-list { position: absolute; left: var(--edge); right: var(--edge); bottom: var(--foot); flex-direction: row; flex-wrap: wrap; gap: 10px 28px; }
+.rc-meet .rc-list p { flex-basis: 100%; }
+
+/* ---- an ad is on its way ---- */
+.rc-interlude { justify-content: center; align-items: center; text-align: center; font-size: 22px; background: var(--night); outline: none; }
 
 @media (min-width: 1700px) and (min-height: 900px) { .rc-screen, .rc-dialog { zoom: 1.3; } }
 
@@ -89,24 +97,27 @@
 @media (max-aspect-ratio: 4/5) {
   .rc-screen { --edge: 28px; --foot: max(24px, env(safe-area-inset-bottom)); }
   .rc-title h1 { top: max(20px, env(safe-area-inset-top)); left: 18px; width: min(46vw, 24vh); }
-  .rc-title .ui-scrim { background: linear-gradient(to top, rgb(8 6 15 / .85), rgb(8 6 15 / .5) 40%, transparent 62%); }
+  .rc-title .ui-scrim { background: linear-gradient(to top, rgb(8 6 15 / .88), rgb(8 6 15 / .66) 60%, transparent 85%); }
   /* Beside the logo, one below the other. */
   .ti-me { right: 20px; max-width: calc(54vw - 46px); flex-direction: column; align-items: flex-end; gap: 0; }
   .ti-account { max-width: 100%; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; }
   .ti-level { gap: 14px; }
-  .rc-lobby:not(.rc-asleep) .ui-scrim { background: linear-gradient(to top, rgb(8 6 15 / .92), rgb(8 6 15 / .7) 45%, transparent 75%); }
+  .rc-lobby:not(.rc-asleep) .ui-scrim { background: linear-gradient(to top, rgb(8 6 15 / .92), rgb(8 6 15 / .76) 58%, transparent 85%); }
   .rc-code { font-size: 60px; }
-  .rc-meet { background: linear-gradient(to top, rgb(8 6 15 / .9), rgb(8 6 15 / .55) 50%, transparent 80%); }
-  .rc-meet .rc-list { right: var(--edge); flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+  .rc-meet { background: linear-gradient(to top, rgb(8 6 15 / .9), rgb(8 6 15 / .66) 62%, transparent 85%); }
+  .rc-meet .rc-list { justify-content: space-between; gap: 10px; }
+  /* The line under each way to play stands below it. */
+  .ti-line:has(small:not([hidden])) { flex-direction: column; align-items: flex-start; gap: 0; padding: 4px 0; line-height: 26px; }
+  .ti-line small { line-height: 22px; }
   .rc-meet .main { width: 100%; }
-  .me-side { bottom: calc(var(--foot) + 140px); }
+  .me-side { bottom: calc(var(--foot) + 170px); }
   .me-side h2 { font: 700 25px/1.1 var(--text); }
 }
 
-/* Up to nine lines and the logo don't fit above each other. */
+/* Up to nine lines and the logo don't fit above each other: the ways to play in one column, the rest beside them. */
 @media (max-height: 700px) and (min-aspect-ratio: 4/5) {
-  .rc-title .rc-list { display: grid; grid-template-columns: auto auto; column-gap: 44px; }
-  .ti-line[data-first], .ti-gift { grid-column: 1 / -1; }
+  .rc-title .rc-list { flex-direction: row; align-items: flex-end; gap: 44px; }
+  .rc-title .ui-scrim { background: linear-gradient(to right, rgb(8 6 15 / .85), rgb(8 6 15 / .66) 60%, transparent 85%); }
 }
 
 /* ---- lying phones ---- */
@@ -114,10 +125,12 @@
   .rc-screen { --edge: max(36px, env(safe-area-inset-left)); --foot: max(18px, env(safe-area-inset-bottom)); }
   .rc-title h1 { top: max(12px, env(safe-area-inset-top)); width: 32vh; }
   .ti-line[data-first] { margin: 0; font-size: 28px; }
+  .rc-title .rc-list { gap: 32px; }
   .wa-box { gap: 8px; }
   .wa-box:has([open]) .wa-code { display: none; }
   .rc-code { font-size: 52px; }
-  .me-side { bottom: calc(var(--foot) + 56px); }
+  .me-side { bottom: calc(var(--foot) + 84px); }
+  .rc-meet .rc-list { row-gap: 2px; }
   .me-side p { margin: 2px 0 8px; }
   .me-side ul { font-size: 17px; line-height: 25px; }
 }

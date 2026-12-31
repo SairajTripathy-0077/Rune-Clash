@@ -19,7 +19,12 @@
 .mo-pair .mo-name { font-size: clamp(38px, 5.4vw, 72px); overflow-wrap: anywhere; }
 .mo-pair p { margin-top: 10px; color: var(--dim); }
 .mo-pair hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--light); }
-.mo-pair div:last-child { text-align: right; }
+.mo-pair div:last-of-type { text-align: right; }
+.mo-pair .mo-stake { grid-column: 1 / -1; margin: 0; text-align: center; color: var(--light); }
+.rc-foe .ui-scrim { background: linear-gradient(to right, rgb(8 6 15 / .82), rgb(8 6 15 / .5) 45%, transparent 75%), linear-gradient(to top, rgb(8 6 15 / .85), transparent 55%); }
+.mo-facts { display: flex; flex-direction: column; gap: 4px; }
+.mo-facts p { text-wrap: pretty; }
+.rc-foe .mo-facts .mo-new { color: var(--gold); }
 
 /* ---- after it: the live scene, darker where the words are ---- */
 .rc-end { overflow-y: auto; background: linear-gradient(to right, rgb(8 6 15 / .85), rgb(8 6 15 / .5) 38%, transparent 66%); }
@@ -34,7 +39,7 @@
 .mo-gains p span:last-child { text-align: right; }
 .mo-gains b { font-variant-numeric: tabular-nums; }
 .mo-gains .mo-why { color: var(--dim); text-wrap: pretty; }
-.mo-note:empty { display: none; }
+.mo-words > .mo-note:empty { display: none; }
 .rc-fell { background: rgb(8 6 15 / .72); }
 .rc-fell .mo-words { margin-block: auto; }
 .rc-notice { background: var(--veil); }
@@ -45,7 +50,10 @@
 .rc-dialog[open] { display: flex; animation: rc-light .15s; }
 .rc-dialog::backdrop { background: var(--veil); }
 .rc-settings { --w: 540px; }
-.rc-help { --w: 720px; }
+.rc-help { --w: 760px; }
+.rc-growth { --w: 560px; }
+.rc-growth .mo-rows div { grid-template-columns: 130px 1fr; }
+.rc-growth .rc-list { margin-top: 10px; }
 .rc-slab { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .rc-slab header { display: flex; align-items: center; justify-content: space-between; min-height: 46px; margin-bottom: 8px; }
 .rc-slab h2 { font: 700 26px/1.2 var(--text); }
@@ -62,6 +70,25 @@
 .mo-rows div { display: grid; grid-template-columns: 210px 1fr; gap: 4px 24px; padding: 10px 0; }
 .mo-rows dt { font-weight: 700; }
 .mo-rows dd { margin: 0; color: var(--dim); text-wrap: pretty; }
+
+/* How to play: a real duel with its parts marked. Words beside the marks, or numbers and a list where the picture is small. */
+.hp { container-type: inline-size; width: min(100%, var(--ratio, 1.78) * 56vh); margin: 0 auto 14px; }
+.hp-shot { position: relative; }
+.hp img { display: block; width: 100%; height: auto; }
+.hp-mark { position: absolute; }
+.hp-mark b { position: absolute; width: 12px; height: 12px; translate: -50% -50%; border: 2px solid var(--night); border-radius: 50%; background: var(--gold); font-size: 0; }
+.hp-mark span { position: absolute; padding: 1px 7px; border-radius: 2px; background: rgb(8 6 15 / .9); font: 700 15px/1.3 var(--text); white-space: nowrap; }
+.hp-mark.right span { left: 11px; top: 0; translate: 0 -50%; }
+.hp-mark.above span { left: -12px; bottom: 11px; }
+.hp-mark.below span { left: -12px; top: 11px; }
+.hp ol { display: none; }
+@container (max-width: 560px) {
+  .hp-mark b { display: grid; place-items: center; width: 20px; height: 20px; border: 0; color: var(--night); font: 800 14px/1 var(--text); }
+  .hp-mark span { display: none; }
+  .hp ol { display: block; margin-top: 10px; padding-left: 22px; }
+}
+.hp-rules { margin: 0; padding: 0; list-style: none; font-weight: 700; }
+.rc-dialog .hp-rules { margin-bottom: 8px; }
 
 /* Settings: what it is on the left, how it is on the right. */
 .mo-row { position: relative; display: grid; grid-template-columns: 1fr minmax(0, 250px) 40px; align-items: center; min-height: 50px; min-width: 0; margin: 0; padding: 0; border: 0; cursor: pointer; }
@@ -103,9 +130,9 @@
   .mo-name { font-size: clamp(56px, 17vw, 104px); }
   .mo-pair { inset: auto 20px max(28px, env(safe-area-inset-bottom)); grid-template-columns: 1fr; gap: 18px; }
   .mo-pair hr { width: 90px; }
-  .mo-pair div:last-child { text-align: left; }
-  .rc-end { background: linear-gradient(to top, rgb(8 6 15 / .92) 34%, transparent 70%); }
-  .mo-rows div { grid-template-columns: 1fr; }
+  .mo-pair div:last-of-type, .mo-pair .mo-stake { text-align: left; }
+  .rc-end { background: linear-gradient(to top, rgb(8 6 15 / .92) 34%, rgb(8 6 15 / .68) 62%, transparent 82%); }
+  .mo-rows div, .rc-growth .mo-rows div { grid-template-columns: 1fr; }
   .rc-slab.ui-panel { padding: 14px 20px 20px; }
   .mo-row { grid-template-columns: 76px 1fr 36px; }
   .mo-choice span { padding-inline: 6px; font-size: 16px; }
@@ -117,6 +144,7 @@
   .mo-name { font-size: 56px; }
   .mo-pair .mo-name { font-size: 40px; }
   .mo-words { gap: 7px; margin-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .mo-facts { gap: 0; }
   .mo-words > .mo-line { font-size: 18px; }
   .mo-words > .rc-list { margin-top: 5px; gap: 4px; }
   :is(.rc-foe, .rc-fell) .mo-words { width: auto; margin-right: 20px; }

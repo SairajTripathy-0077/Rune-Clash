@@ -4,7 +4,7 @@
 :is(.st-map, .st-talk) :is(h1, p, ol) { margin: 0; padding: 0; list-style: none; }
 
 /* ---- the map ---- */
-.st-map { --edge: max(56px, env(safe-area-inset-left)); display: grid; grid-template: auto 1fr / 280px 360px; gap: 0 48px; padding: max(24px, env(safe-area-inset-top)) var(--edge) max(24px, env(safe-area-inset-bottom)); animation: st-fade .25s; }
+.st-map { --edge: max(56px, env(safe-area-inset-left)); display: grid; grid-template: auto 1fr / 320px 400px; gap: 0 48px; padding: max(24px, env(safe-area-inset-top)) var(--edge) max(24px, env(safe-area-inset-bottom)); animation: st-fade .25s; }
 @keyframes st-fade { from { opacity: 0; } }
 .st-map .ui-scrim { background: linear-gradient(to right, rgb(8 6 15 / .88), rgb(8 6 15 / .7) 48%, transparent 78%); }
 .st-map .ui-button { justify-self: start; }
@@ -21,12 +21,17 @@
 .st-map li .st-icon { width: 14px; height: 14px; }
 .st-best { color: var(--gold); }
 .st-map h1 { display: none; }
-.st-battles p { min-height: 50px; margin: 10px 0 14px; font-size: 17px; line-height: 1.4; color: var(--dim); }
+.st-count { margin-left: auto; font-size: 15px; font-weight: 500; white-space: nowrap; }
+.st-lock { margin-left: auto; }
+/* As high as most battles need, so the list above stays where it is. */
+.st-info { min-height: 108px; margin: 10px 0 14px; font-size: 17px; line-height: 1.4; color: var(--dim); }
+.st-info p:first-child { color: var(--light); }
 .st-fight { min-width: 180px; }
 /* It has the focus from the start; its frame shows once the keyboard is used. */
 .st-map:not(.st-keys) .st-fight { box-shadow: none; }
 .st-battles label { display: inline-flex; align-items: center; gap: 10px; min-height: 46px; margin-left: 20px; font-size: 17px; cursor: pointer; }
-.st-battles input { width: 20px; height: 20px; margin: 0; accent-color: var(--gold); cursor: pointer; }
+.st-battles small { display: block; font-size: 14px; line-height: 1.25; color: var(--dim); }
+.st-battles input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--gold); cursor: pointer; }
 .st-battles input:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; }
 
 /* ---- dialogue ---- */
@@ -73,17 +78,17 @@
   .st-prompt { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 290px); font-size: 22px; }
   .st-prompt span:first-child { flex-basis: 100%; justify-content: center; }
   /* In the free corner beside the shield button. */
-  .st-touch:is(.st-at-block, .st-at-parry, .st-at-read) .st-prompt { left: 118px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 24px); }
+  .st-touch:is(.st-at-block, .st-at-parry, .st-at-read) .st-prompt { left: 118px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 24px); font-size: 18px; }
   .lefty .st-touch:is(.st-at-block, .st-at-parry, .st-at-read) .st-prompt { left: 0; right: 118px; }
 }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  .st-map { --edge: max(28px, env(safe-area-inset-left)); grid-template-columns: 220px 330px; gap: 0 36px; padding-block: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom)); font-size: 18px; }
+  .st-map { --edge: max(28px, env(safe-area-inset-left)); grid-template-columns: 280px 430px; gap: 0 32px; padding-block: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom)); font-size: 18px; }
   .st-map li button { min-height: 44px; }
-  .st-battles p { min-height: 42px; margin: 4px 0 8px; font-size: 16px; line-height: 1.3; }
+  .st-info { min-height: 63px; margin: 4px 0 8px; font-size: 16px; line-height: 1.3; }
   .st-box { bottom: max(10px, env(safe-area-inset-bottom)); height: 94px; gap: 2px; font-size: 20px; }
   .st-name { font-size: 16px; }
   .st-prompt { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 96px); font-size: 22px; }
 }
-@media (min-width: 1700px) and (min-height: 900px) { .st-map :is(.st-chapters, .st-battles), .st-box, .st-prompt { zoom: 1.25; } .st-map { grid-template-columns: 350px 450px; } }
+@media (min-width: 1700px) and (min-height: 900px) { .st-map :is(.st-chapters, .st-battles), .st-box, .st-prompt { zoom: 1.25; } .st-map { grid-template-columns: 400px 500px; } }
 
 @media (prefers-reduced-motion: reduce) { .st-map, .st-lesson .st-hand { animation: none !important; } }

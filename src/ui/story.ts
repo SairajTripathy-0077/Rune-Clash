@@ -1,12 +1,14 @@
 // The story around the duels: the chapter map, the dialogue, and the prompts over the very first duel.
 import type { Fight, FightEvent } from '../rules/fight.ts'
-import { BATTLES, type Battle } from '../rules/ladder.ts'
+import { earn } from '../rules/growth.ts'
+import { BATTLES, HARD, type Battle } from '../rules/ladder.ts'
 import { GLYPHS } from '../rules/rune.ts'
 import { RATE, spellOf } from '../rules/spells.ts'
 import { CHAPTERS, SPEAKERS } from '../story.ts'
 import type { Line, Progress, StoryScreens } from '../types.ts'
-import { CHECK, TYPE_ICON } from './icons.ts'
+import { CHECK, LOCK, TYPE_ICON } from './icons.ts'
 import { TWISTS } from './screens.ts'
+import { prize } from './words.ts'
 import './story.css' // after the one of the screens
 
 /** Letters a second. An echo is slower. */
@@ -83,7 +85,7 @@ export function createStory(root: HTMLElement): StoryScreens {
     return el
   }
 
-  function map({ won, hard: beaten }: Progress): Promise<{ battle: Battle; hard: boolean } | null> {
+  function map({ won, hard: beaten, known }: Progress): Promise<{ battle: Battle; hard: boolean } | null> {
     const over = won >= BATTLES.length
     const left = BATTLES.findIndex((b) => !beaten.includes(b.id))
     let hard = over && left >= 0
@@ -98,41 +100,66 @@ export function createStory(root: HTMLElement): StoryScreens {
       <div class="st-battles">
         <h1></h1>
         <ol></ol>
-        <p aria-live="polite"></p>
+        <div class="st-info" aria-live="polite"></div>
         <button type="button" class="ui-button main st-fight">Fight</button>
-        ${over ? `<label><input type="checkbox" role="switch" ${hard ? 'checked' : ''}>Hard</label>` : ''}
+        ${over ? `<label><input type="checkbox" role="switch" ${hard ? 'checked' : ''}><span>Hard<small>Stronger rivals, more ink</small></span></label>` : ''}
       </div>`)
     const find = <T extends HTMLElement = HTMLElement>(s: string) => el.querySelector<T>(s)!
     const battlesOf = (chapter: number) => BATTLES.filter((b) => b.chapter === chapter)
     const done = (battle: Battle) => (hard ? beaten.includes(battle.id) : BATTLES.indexOf(battle) < won)
 
     /** One row of a list. What is still closed can't be pressed. */
-    function row(name: string, state: string, open: boolean, current: boolean, at: number): HTMLElement {
+    function row(name: string, after: string, open: boolean, current: boolean, at: number): HTMLElement {
       const button = document.createElement('button')
       button.type = 'button'
       button.disabled = !open
       button.dataset.at = String(at)
       button.toggleAttribute('aria-current', current)
-      button.innerHTML = `<span></span>${state ? icon(CHECK, state) : ''}<span class="sr-only">${!open ? ', locked' : { '': '', 'st-won': ', won', 'st-best': ', won on Hard' }[state]}</span>`
+      button.innerHTML = `<span></span>${after}${open ? '' : '<span class="sr-only">, locked</span>'}`
       button.firstElementChild!.textContent = name
       const item = document.createElement('li')
       item.append(button)
       return item
     }
 
+    const level = (of: number) => of + (hard ? HARD : 0)
+
+    /** Who waits in a battle, what a win brings, and what is different about it. */
+    function about(battle: Battle): HTMLElement[] {
+      const { foes, twist, chapter } = battle
+      const twice = BATTLES.some((b) => b !== battle && b.chapter === chapter && foesOf(b) === foesOf(battle))
+      const spells = prize(battle, known)
+      const { ink } = earn({ mode: 'story', outcome: 'win', level: Math.max(...foes.map((f) => f.level)), hard })
+      return [
+        foes.map((f) => `${f.name}, level ${level(f.level)}`).join(', then '),
+        spells ? `New spell: ${spells}` : `Win: +${ink} ink`,
+        twist ? TWISTS[twist] : '',
+        // The same rival twice in a chapter: the battle's own line tells them apart.
+        twice ? battle.line : '',
+        // Where echoes first come two in a row. By then the player has learned whose they are.
+        chapter === 2 && foes[0].echo !== null ? 'An echo: what is left of an earlier apprentice.' : '',
+      ].filter(Boolean).map((text) => Object.assign(document.createElement('p'), { textContent: text }))
+    }
+
     /** Shows what is picked, and gives this the keyboard. */
     function fill(focus: string): void {
-      const { chapter, twist } = BATTLES[picked]
+      const { chapter } = BATTLES[picked]
       find('.st-chapters ol').replaceChildren(...CHAPTERS.map(({ title }, c) => {
-        const battles = battlesOf(c)
-        return row(title, battles.every(done) ? (hard ? 'st-best' : 'st-won') : '', BATTLES.indexOf(battles[0]) <= won, c === chapter, c)
+        const battles = battlesOf(c), open = BATTLES.indexOf(battles[0]) <= won
+        const beat = battles.filter(done).length
+        const after = open
+          ? `<span class="st-count ${hard && beat === battles.length ? 'st-best' : ''}"><span class="sr-only">, </span>${beat} of ${battles.length} won</span>`
+          : icon(LOCK, 'st-lock')
+        return row(title, after, open, c === chapter, c)
       }))
       find('h1').textContent = CHAPTERS[chapter].title
       find('.st-battles ol').replaceChildren(...battlesOf(chapter).map((battle, i, all) => {
         const at = BATTLES.indexOf(battle), name = foesOf(battle)
-        return row(i && foesOf(all[i - 1]) === name ? `${name}, again` : name, beaten.includes(battle.id) ? 'st-best' : done(battle) ? 'st-won' : '', at <= won, at === picked, at)
+        const best = beaten.includes(battle.id)
+        const after = best || done(battle) ? `${icon(CHECK, best ? 'st-best' : '')}<span class="sr-only">, won${best ? ' on Hard' : ''}</span>` : ''
+        return row(i && foesOf(all[i - 1]) === name ? `${name}, again` : name, after, at <= won, at === picked, at)
       }))
-      find('.st-battles p').textContent = twist ? TWISTS[twist] : ''
+      find('.st-info').replaceChildren(...about(BATTLES[picked]))
       find('.st-chapters [aria-current]').scrollIntoView({ block: 'center' })
       find(focus).focus({ preventScroll: true })
     }
@@ -287,16 +314,16 @@ export function createStory(root: HTMLElement): StoryScreens {
       return `<path class="st-shape" d="${d}"/><path class="st-trace" pathLength="100" d="${d}">${trace}</path>`
         + `<g ${still.matches ? `transform="translate(${x} ${y})"` : ''}>${move}<path class="st-finger" transform="scale(3.6) translate(-23 -3)" d="${HAND}"/></g>`
     }
-    /** The guard has another name on a screen that is touched. */
+    /** Blocking has another button on a screen that is touched. */
     const touch = () => !!root.querySelector('.hands.touch')
     const guard = () => (touch() ? 'the shield' : 'Space')
     const PROMPTS = {
-      draw: () => 'Draw this rune',
+      draw: () => (touch() ? 'Draw this rune on the screen with your finger' : 'Hold the mouse button and draw this rune on the screen'),
       block: () => `Hold ${guard()} to block`,
-      parry: () => `Tap ${guard()} just before it lands`,
-      read: () => `<span>Over her head:</span> <span>${icon(TYPE_ICON.strike)} block it</span> <span>${icon(TYPE_ICON.hex)} strike first</span> <span>${icon(TYPE_ICON.ward)} use a hex</span>`,
+      parry: () => `Tap ${guard()} just before it lands to throw it back`,
+      read: () => `<span>Signs over her head.</span> <span>${icon(TYPE_ICON.strike)} Attack: block it</span> <span>${icon(TYPE_ICON.hex)} Curse: attack to stop it</span> <span>${icon(TYPE_ICON.ward)} Shield: use a curse</span>`,
     }
-    const MISSES = { late: 'Too late. A little sooner.', early: 'Good block. Now tap a little later.', hex: 'That was a hex. It slips past any guard.' }
+    const MISSES = { late: 'Too late. Press a little sooner.', early: 'Blocked. Now tap a little later to throw it back.', hex: 'That was a curse. A block does not stop it.' }
 
     function see(fight: Fight, events: FightEvent[]): void {
       const { step, miss } = coach(fight, events)

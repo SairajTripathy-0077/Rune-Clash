@@ -113,7 +113,7 @@ export function createHands(root: HTMLElement): Hands {
   layer.className = 'hands'
   layer.hidden = true
   layer.innerHTML = `<canvas aria-hidden="true"></canvas>
-    <button type="button" class="hold-guard" aria-label="Hold to guard"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill-rule="evenodd" d="${TYPE_ICON.ward}"/></svg></button>`
+    <button type="button" class="hold-guard" aria-label="Hold to block"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill-rule="evenodd" d="${TYPE_ICON.ward}"/></svg></button>`
   root.prepend(layer)
   const canvas = layer.querySelector('canvas')!
   const shield = layer.querySelector('button')!

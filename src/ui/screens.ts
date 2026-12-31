@@ -3,12 +3,14 @@ import './screens.css'
 import './moments.css'
 import { codeIn } from '../friend.ts'
 import { portal } from '../portal.ts'
-import type { Twist } from '../rules/fight.ts'
-import { GIFT, levelOf, MAX_LEVEL, pointsLeft, powerOf, xpFor } from '../rules/growth.ts'
+import { MAX_POINTS, type Twist } from '../rules/fight.ts'
+import { earn, GIFT, levelOf, MAX_LEVEL, pointsLeft, powerOf, xpFor } from '../rules/growth.ts'
 import { BATTLES, HARD, type Battle, type Foe } from '../rules/ladder.ts'
 import { rankOf } from '../rules/rank.ts'
 import { spellOf } from '../rules/spells.ts'
 import { validName } from '../save.ts'
+import { TYPE_ICON } from './icons.ts'
+import { KIND, kinds, prize, weakness } from './words.ts'
 import { ARTS, picture } from './art.ts'
 import type { Choice, Facts, Next, Opponent, Progress, Screens, Settings } from '../types.ts'
 import { growthWaiting } from './grimoire.ts'
@@ -25,14 +27,36 @@ export const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.char
 
 // ---- words ----
 
+/** The pictures in How to play. Each mark: where the thing is, in percent, on which side of it the words stand, and the words. A computer has no block button. */
+type Mark = [x: number, y: number, side: 'right' | 'above' | 'below', words: string]
+const BARS = 'Your health, mana and focus'
+const RIVAL = 'What the rival is casting'
+const SHOTS: Record<'wide' | 'tall', { file: string; width: number; height: number; marks: Mark[] }> = {
+  wide: { file: 'art/duel.webp', width: 1280, height: 720, marks: [[10, 8, 'below', BARS], [59, 23.6, 'right', RIVAL], [49, 92, 'above', 'Your spells']] },
+  tall: { file: 'art/duel-tall.webp', width: 780, height: 1688, marks: [[16, 6.2, 'below', BARS], [65.6, 31.6, 'right', RIVAL], [50, 81, 'above', 'Your spells'], [15.4, 93, 'above', 'The block button']] },
+}
+
 const HELP = `
+  <figure class="hp">
+    <div class="hp-shot"><img alt="A duel, with its parts marked"><div aria-hidden="true"></div></div>
+    <ol></ol>
+  </figure>
+  <ul class="hp-rules"><li>Block stops attacks.</li><li>An attack breaks a curse.</li><li>A curse goes through blocks and shields.</li></ul>
   <dl class="mo-rows">
     <div><dt>Draw a rune</dt><dd>Casts its spell. A clean one hits harder.</dd></div>
-    <div><dt>Hold Space, or the shield</dt><dd>Blocks strikes.</dd></div>
-    <div><dt>Tap it as a strike lands</dt><dd>Throws the strike back.</dd></div>
-    <div><dt>Mark over your rival</dt><dd>Shows what is coming. Strikes break hexes, and hexes slip past a block.</dd></div>
+    <div><dt>Hold Space on a computer</dt><dd>Blocks. On a touch screen, hold the shield button.</dd></div>
+    <div><dt>Tap it just as an attack lands</dt><dd>Throws the attack back.</dd></div>
     <div><dt>Full focus</dt><dd>Your next big spell surges. Clean runes and throwing back fill it.</dd></div>
   </dl>`
+
+/** What the level, the ink and the rank are for. The names are filled in when it opens. */
+const GROWTH = `
+  <dl class="mo-rows">
+    <div><dt></dt><dd>Duels bring experience. Each level brings a point for health, mana or block.</dd></div>
+    <div><dt></dt><dd>Ink improves spells. Every duel brings some, a win more, and your first win each day double.</dd></div>
+    <div><dt></dt><dd>Moves only in ranked duels.</dd></div>
+  </dl>
+  <div class="rc-list"><button type="button" class="ui-button" data-book>Open the spell book</button></div>`
 
 const choice = (name: string, heading: string, options: [string, string][]) => `
   <fieldset class="mo-row mo-choice"><legend>${heading}</legend>${options
@@ -77,11 +101,27 @@ export function waking(el: Element, seconds: number): void {
 const share = (xp: number, level: number) => (level >= MAX_LEVEL ? 1 : (xp - xpFor(level)) / (xpFor(level + 1) - xpFor(level)))
 
 const WORDS = { win: 'Victory', lose: 'Defeat', draw: 'Draw' }
-/** What to try after a duel that wasn't won. */
-const advice = ({ parries, perfects }: Facts) =>
-  !parries ? 'Tap your guard just before a strike lands, and it flies back.'
-    : !perfects ? 'Take a breath, then draw. A clean rune hits much harder.'
-      : 'Break a hex with a quick strike, and save your guard for the big ones.'
+/** Why it went so, or what to try next. After a win only what the player has not done yet. Empty: nothing to say. */
+export function advice(outcome: 'win' | 'lose' | 'draw', { parries, perfects }: Facts): string {
+  if (!parries) return 'Block just as an attack lands, and it flies back.'
+  if (!perfects) return 'Draw without rushing. A clean rune hits much harder.'
+  return outcome === 'win' ? '' : 'A quick attack breaks a curse. Keep your block for the big attacks.'
+}
+
+/** What winning this story battle brings. */
+export function winLine(battle: Battle, hard: boolean, known: string[]): string {
+  const spells = prize(battle, known)
+  if (spells) return `You win: a new spell, ${spells}`
+  const { ink, xp } = earn({ mode: 'story', outcome: 'win', level: Math.max(...battle.foes.map((f) => f.level)) + (hard ? HARD : 0), hard })
+  return `You win: ${ink} ink and ${xp} experience`
+}
+
+/** What the rivals of a battle bring, in one line. */
+export const usesLine = ({ foes }: Battle): string =>
+  foes.some((f) => !f.book) ? 'Uses your own spells' : `${foes.length > 1 ? 'Between them:' : 'Uses'} ${kinds(foes.flatMap((f) => f.book!))}`
+
+/** Points that can still be placed. */
+const toPlace = (p: Progress) => (Object.values(p.points).some((n) => n < MAX_POINTS) ? Math.max(0, pointsLeft(p)) : 0)
 
 /** Whoever has no painting of their own borrows the ninth apprentice’s. An echo is its mage in one light. */
 const painting = (mage: string, echo: number | null = null) =>
@@ -129,6 +169,22 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
   }
   const help = dialog('help', 'How to play', HELP)
   help.querySelector('.rc-body')!.setAttribute('tabindex', '0')
+  /** The picture is only fetched once somebody asks how to play. */
+  function showShot(): void {
+    const { file, width, height, marks } = SHOTS[matchMedia('(max-aspect-ratio: 4/5)').matches ? 'tall' : 'wide']
+    const img = help.querySelector('img')!
+    Object.assign(img, { width, height, src: import.meta.env.BASE_URL + file })
+    help.querySelector<HTMLElement>('.hp')!.style.setProperty('--ratio', String(width / height))
+    img.nextElementSibling!.innerHTML = marks
+      .map(([x, y, side, words], i) => `<span class="hp-mark ${side}" style="left:${x}%;top:${y}%"><b>${i + 1}</b><span>${words}</span></span>`)
+      .join('')
+    help.querySelector('.hp ol')!.innerHTML = marks.map(([, , , words]) => `<li>${words}</li>`).join('')
+  }
+  const growth = dialog('growth', 'Level and ink', GROWTH)
+  growth.querySelector('[data-book]')!.addEventListener('click', () => {
+    growth.close()
+    root.querySelector<HTMLElement>('.rc-title [data-choice="book"]')!.click()
+  })
   const options = dialog('settings', 'Settings', SETTINGS)
   const pause = dialog('pause', 'Paused', `
     <div class="rc-list">
@@ -143,11 +199,16 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       <button type="button" class="ui-button main" data-close autofocus>Keep fighting</button>
       <button type="button" class="ui-button quiet" data-leave>Leave</button>
     </div>`, false)
-  const dialogs = { help, settings: options, pause, leave }
+  const dialogs = { help, growth, settings: options, pause, leave }
   const isOpen = () => Object.values(dialogs).some((d) => d.open)
   const closeAll = () => Object.values(dialogs).reverse().forEach((d) => d.close())
 
   function open(name: keyof typeof dialogs): void {
+    if (name === 'help') showShot()
+    if (name === 'growth' && me) {
+      const names = [`Level ${levelOf(me.xp)}`, `${me.ink} ink`, `Rank: ${rankName(me.rating)}`]
+      growth.querySelectorAll('dt').forEach((dt, i) => (dt.textContent = names[i]))
+    }
     dialogs[name].showModal()
     if (name === 'help') help.querySelector('.rc-body')!.scrollTop = 0
   }
@@ -160,7 +221,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key]
     const list = (event.target as Element).closest('.rc-list')
     if (!step || !list) return
-    const buttons = [...list.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+    const buttons = [...list.querySelectorAll<HTMLButtonElement>('button:not(:disabled, [hidden])')]
     buttons[(buttons.indexOf(event.target as HTMLButtonElement) + step + buttons.length) % buttons.length]?.focus()
     event.preventDefault()
   })
@@ -269,9 +330,20 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
   let went = ''
   /** The progress the title was last shown with. It is changed in place, so it stays true. */
   let me: Progress | null = null
-  /** The story battle that was announced last, for the pages it brings. */
+  /** The story battle that was announced last, for the spells it brings. */
   let battleNow: Battle | null = null
   const one = (selector: string) => root.querySelector<HTMLElement>(selector)!
+  /** A new player who was brought here by a link is shown how to play, once. */
+  const HELPED = 'runeclash.helped'
+  let helped = false
+  function helpOnce(): void {
+    try {
+      helped ||= !!portal.store.getItem(HELPED)
+      portal.store.setItem(HELPED, '1')
+    } catch {} // blocked storage: once for each visit
+    if (!helped) open('help')
+    helped = true
+  }
 
   return {
     settings,
@@ -292,29 +364,39 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         el.querySelector('.ti-name')!.textContent = me?.name ?? validName(portal.name) ?? progress.name
         // Until the server answers, nobody knows whether they are signed in.
         el.querySelector<HTMLElement>('.ti-sign')!.hidden = !portal.passwords || !(me ? me.guest : answered)
-        el.querySelector('.ti-level')!.innerHTML = `<span>Level ${levelOf(progress.xp)}</span><span>${progress.ink} ink</span>`
-        el.querySelector('.ti-rank')!.textContent = rankName(progress.rating)
-        el.querySelector<HTMLElement>('.ti-new')!.hidden = !growthWaiting(progress)
+        el.querySelector('.ti-level span')!.textContent = `Level ${levelOf(progress.xp)}`
+        el.querySelector('.ti-level span + span')!.textContent = `${progress.ink} ink`
+        el.querySelector('.ti-rank')!.textContent = `${rankName(progress.rating)}, against a player of your rank`
+        const waits = toPlace(progress) ? 'A point to spend' : growthWaiting(progress) ? 'A spell to improve' : ''
+        const sign = el.querySelector<HTMLElement>('.ti-new')!
+        sign.textContent = waits
+        sign.hidden = !waits
       }
+      const story = !next ? line('data-first data-choice="map"', 'Story<small>Every battle, now on Hard</small>')
+        : line('data-first data-choice="next"', !progress.won ? 'Begin<small>A short lesson, then your first rival</small>'
+          : `Continue<small>${esc([...new Set(next.foes.map((f) => f.name))].join(' and '))}, for ${prize(next, progress.known) ? 'a new spell' : 'ink and experience'}</small>`)
       const asked = ask('title', 'Runeclash', `
         <div class="ui-scrim left"></div>
         <h1>${logo}</h1>
         <div class="rc-list">
-          ${next ? line('data-first data-choice="next"', `${progress.won ? 'Continue' : 'Begin'}<small>${progress.won ? esc([...new Set(next.foes.map((f) => f.name))].join(' and ')) : ''}</small>`)
-            : line('data-first data-choice="map"', 'Story<small>Every battle, now on Hard</small>')}
-          ${next?.chapter ? line('data-choice="map"', 'Chapters') : ''}
-          ${line('data-choice="ranked"', 'Ranked<small class="ti-rank"></small>')}
-          ${line('data-choice="friend"', 'Duel a friend')}
-          ${line('data-choice="board"', 'Leaderboard')}
-          ${line('data-choice="book"', 'Grimoire<i class="ti-new" role="img" aria-label="Upgrades wait"></i>')}
-          ${line('data-open="settings"', 'Settings')}
-          ${line('data-open="help"', 'Help')}
-          ${gift ? line('data-gift', offer) : ''}
-          <p class="ti-gift" role="status"></p>
+          <div class="ti-group">
+            ${story}
+            ${next?.chapter ? line('data-choice="map"', 'Chapters') : ''}
+            ${line('data-choice="ranked"', 'Ranked<small class="ti-rank"></small>')}
+            ${line('data-choice="friend"', 'Duel a friend<small>Send them a link</small>')}
+          </div>
+          <div class="ti-group">
+            ${line('data-choice="board"', 'Leaderboard')}
+            ${line('data-choice="book"', 'Spell book<small class="ti-new"></small>')}
+            ${line('data-open="settings"', 'Settings')}
+            ${line('data-open="help"', 'Help')}
+            ${gift ? line('data-gift', offer) : ''}
+            <p class="ti-gift" role="status"></p>
+          </div>
         </div>
         <div class="ti-me">
           <button type="button" class="ti-account" data-choice="account"><span class="ti-name"></span> <small class="ti-sign">Sign in</small><span class="sr-only">, your account</span></button>
-          <p class="ti-level"></p>
+          <button type="button" class="ti-level" data-open="growth"><span></span> <span></span><span class="sr-only">, what they are for</span></button>
         </div>`, undefined, () => refresh())
       el = one('.rc-title')
       refreshTitle = refresh
@@ -346,6 +428,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       const done = new AbortController()
       const asked = ask('lobby', 'Duel a friend', waiting(`
         <div class="wa-code"><p>${invited ? 'Joining duel' : 'Send your friend this code, or the link'}</p><b class="rc-code">${esc(code)}</b>
+          <p>${invited ? 'When you reach them' : 'When they open the link'}, you both get ready</p>
           ${invited ? '' : '<input class="rc-link" readonly aria-label="Link to this duel"><p class="rc-local" hidden>This link only works on this computer. To let others on your Wi-Fi in, start the game with <b>npm run play</b>.</p>'}</div>
         ${status('')}
         <div class="rc-list">${invited ? '' : button('data-copy data-first', 'Copy the link', 'main')}${button('data-choice="back" data-first', 'Back', 'quiet')}</div>
@@ -400,7 +483,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       const done = new AbortController()
       const side = '<div class="me-side"><h2></h2><p role="status"></p><ul></ul></div>'
       const asked = ask('meet', 'Your friend is here', `${side}${side}
-        <div class="rc-list">${button('data-ready data-first', 'Ready', 'main')}${button('data-choice="book"', 'Change pages', 'quiet')}${progress.won || progress.xp ? '' : button('data-open="help"', 'How to play', 'quiet')}${button('data-choice="back"', 'Leave', 'quiet')}</div>`, done.signal, () => refresh())
+        <div class="rc-list"><p>The duel starts when you are both ready</p>${button('data-ready data-first', 'Ready', 'main')}${button('data-choice="book"', 'Change spells', 'quiet')}${progress.won || progress.xp ? '' : button('data-open="help"', 'How to play', 'quiet')}${button('data-choice="back"', 'Leave', 'quiet')}</div>`, done.signal, () => refresh())
       const el = one('.rc-meet')
       const ready = el.querySelector<HTMLButtonElement>('[data-ready]')!
       const mine = { name: validName(portal.name) ?? progress.name, level: levelOf(progress.xp), rating: progress.rating, power: powerOf(progress) }
@@ -409,7 +492,9 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         side.classList.toggle('me-ready', isReady)
         side.querySelector('h2')!.textContent = name
         side.querySelector('p')!.textContent = `Level ${level}${isReady ? ', ready' : ''}`
-        side.querySelector('ul')!.innerHTML = book.map((id) => `<li>${spellOf(id).name}</li>`).join('')
+        side.querySelector('ul')!.innerHTML = book.map(spellOf)
+          .map(({ name, type }) => `<li>${icon(TYPE_ICON[type])} ${name}<span class="sr-only">, ${KIND[type]}</span></li>`)
+          .join('')
       }
       const refresh = () => {
         show(0, mine, ready.disabled, progress.equipped)
@@ -426,12 +511,13 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         friend.show({ ...mine, book: progress.equipped, power: powerOf(progress), ready: true })
         refresh()
       })
+      if (!progress.won && !progress.xp) helpOnce()
       return asked
     },
     async search(progress, seconds, found, awake) {
       me = progress
       const asked = ask('lobby rc-asleep', 'Looking for an opponent',
-        waiting(`${status('')}<div class="rc-list">${button('data-choice="back" data-first', 'Cancel', 'quiet')}</div>`), found)
+        waiting(`${status('')}<p class="wa-stake">Win and your rank goes up. Lose and it goes down. If nobody comes, a bot stands in.</p><div class="rc-list">${button('data-choice="back" data-first', 'Cancel', 'quiet')}</div>`), found)
       const el = one('.rc-lobby')
       let passed = 0
       let asleep = true
@@ -461,7 +547,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
     async matched(you, them) {
       const side = ({ name, level, rating }: Opponent, bot = false) => `<div><h2 class="mo-name">${esc(name)}</h2><p>${rankName(rating)}, level ${level}${bot ? '. A bot, standing in.' : ''}</p></div>`
       await ask('pair', `${you.name} against ${them.name}${them.bot ? ', a bot' : ''}`,
-        `${painting(them.mage)}<div class="mo-pair" tabindex="-1" data-first>${side(you)}<hr>${side(them, them.bot)}</div>`, AbortSignal.timeout(3000))
+        `${painting(them.mage)}<div class="mo-pair" tabindex="-1" data-first>${side(you)}<hr>${side(them, them.bot)}<p class="mo-stake">Win and your rank goes up. Lose and it goes down.</p></div>`, AbortSignal.timeout(3000))
     },
     async notice(text) {
       await ask('notice', text, `<div class="mo-words"><p class="mo-line" role="alert">${esc(text)}</p><div class="rc-list">${button('data-choice="ok" data-first', 'Back to the title', 'main')}</div></div>`)
@@ -475,18 +561,52 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       await coming.finally(() => here.abort(''))
       await asked
     },
-    async versus(battle, hard) {
+    async versus(battle, hard, lending) {
       battleNow = battle
       const [foe, second] = battle.foes
       const level = (f: Foe) => `level ${f.level + (hard ? HARD : 0)}`
-      const answer = await ask('foe', `Your opponent: ${battle.foes.map((f) => f.name).join(', then ')}`, `
+      const offer = `${AD}Try a new spell: watch an ad`
+      const asked = ask('foe', `Your opponent: ${battle.foes.map((f) => f.name).join(', then ')}`, `
         ${painting(foe.mage, foe.echo)}
         <div class="mo-words">
           <h1 class="mo-name">${esc(foe.name)}</h1>
           <p>${level(foe).replace('l', 'L')}${second ? `, then ${esc(second.name)}, ${level(second)}` : ''}${me ? `. You are level ${levelOf(me.xp)}.` : ''}</p>
           ${battle.twist ? `<p class="mo-line">${TWISTS[battle.twist]}</p>` : ''}
-          <div class="rc-list">${button('data-choice="duel" data-first', 'Fight', 'main')}${button('data-choice="book"', 'Change pages', 'quiet')}${button('data-choice="back"', 'Back', 'quiet')}</div>
-        </div>`)
+          <div class="mo-facts"></div>
+          <div class="rc-list">${button('data-choice="duel" data-first', 'Fight', 'main')}${button('data-choice="book"', 'Change spells', 'quiet')}${button('data-watch', offer)}${button('data-choice="back"', 'Back', 'quiet')}</div>
+          <p class="mo-note" role="status"></p>
+        </div>`, undefined, () => refresh())
+      const el = one('.rc-foe')
+      const watch = el.querySelector<HTMLButtonElement>('[data-watch]')!
+      const refresh = () => {
+        const lent = lending.spell && `${spellOf(lending.spell).name} is yours for this battle`
+        el.querySelector('.mo-facts')!.innerHTML = [winLine(battle, hard, me?.known ?? []), usesLine(battle), weakness(lending.six), lent]
+          .map((text) => (text ? `<p${text === lent ? ' class="mo-new"' : ''}>${text}</p>` : ''))
+          .join('')
+        watch.hidden = !lending.watch
+      }
+      refresh()
+      watch.addEventListener('click', async () => {
+        const play = lending.watch
+        if (!play) return
+        const note = el.querySelector('.mo-note')!
+        // Nothing may start or leave the battle while the ad plays.
+        const buttons = [...el.querySelectorAll('button')]
+        for (const b of buttons) b.disabled = true
+        note.textContent = ''
+        watch.textContent = 'Playing the ad…'
+        const watched = await play().catch(() => false)
+        if (watched) {
+          el.hidden = true
+          await lending.choose().catch(() => {})
+          el.hidden = false
+        } else note.textContent = 'The ad didn’t finish. You can still fight.'
+        for (const b of buttons) b.disabled = false
+        watch.innerHTML = offer
+        refresh()
+        el.querySelector<HTMLElement>('[data-first]')!.focus({ preventScroll: true })
+      })
+      const answer = await asked
       return answer === 'back' ? answer : ''
     },
     async fallen(name, price, ad) {
@@ -497,7 +617,7 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
           <h1 class="mo-name">You fell</h1>
           <p class="mo-line">Get up with half your health? Only once.</p>
           <div class="rc-list" role="group" aria-label="Get up?" tabindex="-1" data-first>
-            ${price === null ? '' : button('data-choice="ink"', `Get up for ${price}${me ? ` of ${me.ink}` : ''} ink`)}
+            ${price === null ? '' : button('data-choice="ink"', `Get up: pay ${price}${me ? ` of your ${me.ink}` : ''} ink`)}
             ${ad ? button('data-choice="ad"', `${AD}Get up: watch an ad`) : ''}
             ${button('data-choice="no"', 'Give up')}
           </div>
@@ -507,45 +627,49 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
       const won = outcome === 'win'
       const before = levelOf(xp.before)
       const after = levelOf(xp.after)
-      const toSpend = () => {
-        const points = me ? pointsLeft(me) : after - before
-        return points ? `Spend ${points} ${points === 1 ? 'point' : 'points'}` : ''
+      /** The next useful thing to do in the spell book. Empty: nothing. */
+      const nextStep = () => {
+        const points = me ? toPlace(me) : after - before
+        if (points) return `Spend ${points} ${points === 1 ? 'point' : 'points'}`
+        return me && growthWaiting(me) ? 'Improve a spell' : ''
       }
       const [main, other]: [Next, string][] = mode === 'story' && won ? [['ladder', 'Continue'], ['again', 'Fight again']]
         : mode === 'story' ? [['again', 'Try again'], ['ladder', 'Back to the title']]
-          : [['again', mode === 'ranked' ? 'Next duel' : 'Fight again'], ['ladder', 'Back']]
+          : [['again', mode === 'ranked' ? 'Next duel' : 'Duel again'], ['ladder', 'Back to the title']]
       const change = rating ? rating.after - rating.before : 0
       const promoted = rating && change > 0 && rankName(rating.after) !== rankName(rating.before)
       const torn = won && mode === 'story' && battleNow && me ? battleNow.pages.filter((id) => !me!.known.includes(id)).map((id) => spellOf(id).name) : []
       const offer = `${AD}Double the ink: watch an ad`
+      const tip = advice(outcome, facts)
       const asked = ask(`end rc-${outcome}`, `${WORDS[outcome]} against ${name}`, `
         <div class="mo-words">
           <h1 class="mo-name">${WORDS[outcome]}</h1>
-          ${won ? '' : `<p class="mo-line">${advice(facts)}</p>`}
+          ${tip ? `<p class="mo-line">${tip}</p>` : ''}
           <div class="mo-gains">
             <p><span class="mo-level" role="status">Level ${before}</span><span>+${earned.xp} experience</span></p>
             <div class="ui-bar" role="progressbar" aria-label="Experience"></div>
             <p><span>Ink${earned.firstWin ? ', doubled for today’s first win' : ''}</span><b class="mo-ink">+${earned.ink}</b></p>
-            ${rating ? `<p><span class="${promoted ? 'mo-new' : ''}">${rankName(rating.after)}</span><b>${change < 0 ? '−' : '+'}${Math.abs(change)}</b></p>` : ''}
+            ${rating ? `<p><span class="${promoted ? 'mo-new' : ''}">Rank: ${rankName(rating.after)}</span><b>${change < 0 ? '−' : '+'}${Math.abs(change)}</b></p>` : ''}
             ${note ? `<p class="mo-why">${esc(note)}</p>` : ''}
-            ${torn.length ? `<p><span>${torn.length > 1 ? 'Choose a new page' : 'New page'}</span><span class="mo-new">${torn.join(', ')}</span></p>` : ''}
+            ${torn.length ? `<p><span>${torn.length > 1 ? 'Choose a new spell' : 'New spell'}</span><span class="mo-new">${torn.join(', ')}</span></p>` : ''}
           </div>
           <div class="rc-list">
-            ${button(`data-choice="${main[0]}" data-first`, main[1], 'main')}
+            ${button(`data-choice="${main[0]}" data-first`, main[1], typeof double === 'function' ? '' : 'main')}
             ${double === null ? '' : button('data-double', offer)}
+            ${button('data-choice="book" data-step', '')}
             ${button(`data-choice="${other[0]}"`, other[1], 'quiet')}
           </div>
           <p class="mo-note" role="status"></p>
-        </div>`, undefined, () => {
-        const spend = el.querySelector<HTMLElement>('[data-spend]')
-        if (!spend) return
-        spend.textContent = toSpend()
-        if (toSpend()) return
-        spend.remove()
-        first.focus({ preventScroll: true })
-      })
+        </div>`, undefined, () => step())
       const el = one('.rc-end')
       const first = el.querySelector<HTMLElement>('[data-first]')!
+      const step = () => {
+        const next = el.querySelector<HTMLElement>('[data-step]')!
+        next.textContent = nextStep()
+        next.hidden = !next.textContent
+        if (next.hidden && document.activeElement === document.body) first.focus({ preventScroll: true })
+      }
+      step()
 
       const bar = el.querySelector<HTMLElement>('.ui-bar')!
       const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -561,7 +685,6 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
           line.textContent = `Level ${level + 1} reached`
           line.classList.add('mo-new')
         }
-        if (after > before && toSpend()) first.insertAdjacentHTML('afterend', button('data-choice="book" data-spend', toSpend()))
         await grow(from, share(xp.after, after))
       })()
 
@@ -584,6 +707,8 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         if (watched) {
           el.querySelector('.mo-ink')!.textContent = `+${2 * earned.ink}`
           twice.remove()
+          first.classList.add('main') // the two need no longer look alike
+          step()
         } else {
           twice.disabled = false
           twice.innerHTML = offer
@@ -591,6 +716,17 @@ export function createScreens(root: HTMLElement, onSettings: (settings: Settings
         first.focus({ preventScroll: true })
       })
       return (await asked.finally(() => clearInterval(timer))) as Next
+    },
+    async interlude(over) {
+      const el = document.createElement('section')
+      el.className = 'rc-screen rc-interlude'
+      el.setAttribute('role', 'status')
+      el.tabIndex = -1
+      root.append(el)
+      el.focus({ preventScroll: true })
+      el.innerHTML = '<p>A short ad, then your next duel.</p>' // after it is on the page, so screen readers say it
+      await over.catch(() => {})
+      el.remove()
     },
     inDuel(on, leaving, shared = false, ranked = false) {
       leave.querySelector('p')!.textContent = ranked ? 'Leaving counts as a loss.' : 'You give up this duel. Nothing you have earned is lost.'
